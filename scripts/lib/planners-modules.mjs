@@ -18,7 +18,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LIBRARY_DIR_NAME, ensureModule, installRootFor, moduleNotFound }
+import { LIBRARY_DIR_NAME, ensureModule, installRootFor, moduleNotFound, verifyInstall }
   from './planners-modules-install.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));   // <skill>/scripts/lib
@@ -45,7 +45,12 @@ export function libraryRootFor(start) {
       }
     })();
     if (current.endsWith(sep + LIBRARY_DIR_NAME) || subdirs.has(LIBRARY_DIR_NAME)) return current;
-    if (subdirs.has('planners-review-core') && subdirs.has('planners-source-index')) return current;
+    if (subdirs.has('00-system') && subdirs.has('validate_library.py') && subdirs.has('publish_skills.py')) {
+      return current;
+    }
+    if (subdirs.has('planners-doc-workbench') && subdirs.has('planners-review-core') && subdirs.has('planners-fact-check')) {
+      return current;
+    }
     const parent = dirname(current);
     if (parent === current) break;
     current = parent;
@@ -76,7 +81,9 @@ export function moduleCandidates(name) {
 }
 
 export function resolveModule(name) {
-  for (const c of moduleCandidates(name)) if (existsSync(c)) return c;
+  for (const c of moduleCandidates(name)) {
+    if (verifyInstall(c, name).ok) return c;
+  }
   return installModuleThenResolve(name);
 }
 
@@ -91,16 +98,19 @@ function installModuleThenResolve(name) {
     ensureModule(name, {
       candidates,
       libraryRoot,
-      verifyPath: probeName => (existsSync(join(installRootFor({ name: probeName }).root, probeName))
-        ? join(installRootFor({ name: probeName }).root, probeName)
-        : null),
+      verifyPath: (probeName) => {
+        const probeDir = join(installRootFor({ name: probeName }).root, probeName);
+        return verifyInstall(probeDir, probeName).ok ? probeDir : null;
+      },
     });
   } catch (error) {
     // 安装器的错误信息本身已经说清了「缺哪个、找过哪些路径、手动怎么装」，
     // 再套一层只会把它埋掉 —— 原样抛出，另加一句上下文。
     throw new Error(`公共模组 ${name} 不在本地，自动安装也没成功。\n${error.message}`);
   }
-  for (const c of moduleCandidates(name)) if (existsSync(c)) return c;
+  for (const c of moduleCandidates(name)) {
+    if (verifyInstall(c, name).ok) return c;
+  }
   throw moduleNotFound(name, candidates);
 }
 
@@ -112,7 +122,7 @@ export function moduleScript(name, relPath) {
 }
 
 if (process.argv.includes('--check')) {
-  for (const name of ['planners-source-index', 'planners-fact-check', 'planners-review-core']) {
+  for (const name of ['planners-doc-workbench', 'planners-fact-check', 'planners-review-core']) {
     try {
       const dir = resolveModule(name);
       console.log(`✓ ${name} → ${dir}`);
@@ -121,5 +131,5 @@ if (process.argv.includes('--check')) {
     }
   }
   console.log('\n候选路径：');
-  for (const c of moduleCandidates('planners-source-index')) console.log('  ' + c);
+  for (const c of moduleCandidates('planners-doc-workbench')) console.log('  ' + c);
 }

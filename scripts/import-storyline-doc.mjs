@@ -57,23 +57,23 @@ if (existsSync(outputPath)) {
 let coreValidator;
 let parseDocument;
 try {
-  coreValidator = moduleScript('planners-review-core', 'scripts/validate-doc.mjs');
+  coreValidator = moduleScript('planners-doc-workbench', 'scripts/validate-doc.mjs');
   ({ parseDocument } = await import(pathToFileURL(
-    moduleScript('planners-review-core', 'scripts/lib/doc-blocks.mjs'))));
+    moduleScript('planners-doc-workbench', 'scripts/lib/doc-blocks.mjs'))));
 } catch (error) {
-  console.error(`无法加载 planners-review-core：${error.message}`);
+  console.error(`无法加载 planners-doc-workbench：${error.message}`);
   process.exit(2);
 }
 
 const sourceRaw = readFileSync(storylinePath, 'utf8');
-const checked = spawnSync(process.execPath, [coreValidator, storylinePath], {
+const checked = spawnSync(process.execPath, [coreValidator, storylinePath, '--profile', 'deck'], {
   encoding: 'utf8', env: process.env, maxBuffer: 16 * 1024 * 1024,
 });
 if (checked.status !== 0) {
   console.error(`Storyline 先要通过 planners-doc/2 校验：\n${checked.stdout || checked.stderr}`);
   process.exit(1);
 }
-const parsed = parseDocument(sourceRaw, { checkImages: false });
+const parsed = parseDocument(sourceRaw, { checkImages: false, profile: 'deck' });
 if (parsed.front.doc !== 'storyline') {
   console.error(`这是 ${parsed.front.doc ?? '未知'} 工作稿；交接只接收 doc: storyline 的文档`);
   process.exit(1);
@@ -164,7 +164,7 @@ if (existsSync(candidate)) {
   process.exit(1);
 }
 writeFileSync(candidate, output, { flag: 'wx' });
-const structural = spawnSync(process.execPath, [coreValidator, candidate], {
+const structural = spawnSync(process.execPath, [coreValidator, candidate, '--profile', 'deck'], {
   encoding: 'utf8', env: process.env, maxBuffer: 16 * 1024 * 1024,
 });
 if (structural.status !== 0) {

@@ -18,4 +18,4 @@
    node "<B>/scripts/validate-diagrams.mjs" --manifest "<Project>/.planners/diagram-manifest.json" --assets "<Project>/.planners/by-page.assets.json" --copy "<Project>/.planners/by-page.md" --final --check-render
    ```
    - `render-diagrams.mjs` 会在字节变化时自动把 `visual_check` 复位为 `pending`。
-   - `validate-diagrams.mjs` 直接用 `planners-review-core/scripts/lib/doc-blocks.mjs` 的 `parseDocument` 读取 `planners-doc/2` 各页块，核对文本子集、哈希、出处 `source_id` 与正文引用是否一致。
+   - `validate-diagrams.mjs` 直接用 `planners-doc-workbench/scripts/lib/doc-blocks.mjs` 的 `parseDocument` 读取 `planners-doc/2` 各页块，核对文本子集、哈希、出处 `source_id` 与正文引用是否一致。

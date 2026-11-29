@@ -11,8 +11,8 @@
 
 ## 核心链路：两件事做到位
 
-1. **写出适合编程 PPT 的逐页稿（`.planners/by-page.md`）**：结合 [`slide-copy`](https://github.com/thePlannerIvan/slide-copy) 与 [`planners-method-wiki`](https://github.com/thePlannerIvan/planners-method-wiki) 的「页面表达结构」，把每页展开为结构清晰、单位与口径明确的 `正文 / 口播 / 制作` 三段与页末 `>` 来源出处。
-2. **后台深抽检与独立事实核查**：把重点 PDF / Office 报告自动抽建审阅底账（`source-index/2.1.0`），交给独立的 [`planners-fact-check`](https://github.com/thePlannerIvan/planners-fact-check) 严查每一条数据、主体与时间引用，并通过 `planners-review-core` 工作台与人对齐最终文案后直接交给 [`planners-ppt-hell`](https://github.com/thePlannerIvan/planners-ppt-hell)。
+1. **写出适合编程 PPT 的逐页稿（`.planners/by-page.md`）**：结合 [`slide-copy`](https://github.com/thePlannerIvan/slide-copy) 与 [`planners-method-wiki`](https://github.com/thePlannerIvan/planners-method-wiki) 的「页面表达结构」，把每页展开为结构清晰、单位与口径明确的必填 `正文`（`口播 / 制作` 按需留空或省略）与页末 `>` 来源出处。
+2. **后台深抽检与独立事实核查**：把重点 PDF / Office 报告自动抽建审阅底账（`source-index/2.1.0`），交给独立的 [`planners-fact-check`](https://github.com/thePlannerIvan/planners-fact-check) 严查每一条数据、主体与时间引用，并通过 [`planners-doc-workbench`](https://github.com/thePlannerIvan/planners-doc-workbench) 工作台与人对齐最终文案后直接交给 [`planners-ppt-hell`](https://github.com/thePlannerIvan/planners-ppt-hell)。
 
 ```text
 planners-proposal (.planners/storyline.md) 或 原始项目资料

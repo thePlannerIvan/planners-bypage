@@ -12,7 +12,7 @@
 ## 下游交接：直接交付 `$planners-ppt-hell`
 
 不再经过 `page-architecture.json` 或旧生产导出中间包。交付时保证 `<Project>/.planners/` 内：
-- `by-page.md`：通过 `validate-bypage-doc.mjs`（每页含 `正文 / 口播 / 制作` 三段、末段有 `>` 出处、无角标占位符）。
+- `by-page.md`：通过 `validate-bypage-doc.mjs`（每页含必填 `### 正文`，`### 口播 / 制作` 按模板留空或按需省略，末段有 `>` 出处、无角标占位符）。
 - `by-page.assets.json`（`doc-assets/1`）及引用的本地 `assets/*` 图片/示意图均实际存在、哈希一致。
 - `fact-audit.json`：与当前 `by-page.md` 的 SHA-256 绑定（`validate-fact-audit.mjs` 通过，无 `confirmed` 或 `no_source` 阻断项）。
 

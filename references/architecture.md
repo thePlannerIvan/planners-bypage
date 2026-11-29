@@ -7,9 +7,8 @@
 | `planners-proposal` | 交付 `<Project>/.planners/` 内的 `storyline.md`、`project-memory.md` 与轻量 `source-index.json`（`source-index/2.1.0`） |
 | `planners-bypage` | 把 Storyline 或原始资料写成适合编程 PPT 的 `.planners/by-page.md`；后台运行 `prepare-audit-sources.mjs` 补齐底账；协同核查并交接 |
 | `slide-copy` / `planners-method-wiki` | 分别提供幻灯片文案写法与 `## 页面表达结构`（Markdown Wiki）；具体方法由独立 Skill 提供 |
-| `planners-source-index` | 定义并校验 `source-index/2.1.0` 契约 |
-| `planners-fact-check` | 独立核查员对 `by-page.md` 做全面事实核查，产出 `.planners/fact-audit.json` |
-| `planners-review-core` | 唯一工作台与 `planners-doc/2` / `doc-assets/1` / `planners-doc-task/1` 实现（含 `task.diff`） |
+| `planners-fact-check` | 统一拥有 `source-index/2.1.0` 写入校验接口与独立事实核查 `--gate` 门禁，产出 `.planners/fact-audit.json`（`fact-audit/1.1.0`） |
+| `planners-doc-workbench` | 独立文字工作台与 `planners-doc/2` / `doc-assets/1` / `planners-doc-task/1` 实现（含统一标题块、CodeMirror 6 前端、`task.diff` 与会话租约唤醒）；经 `review-backend.json` 接入 `planners-review-core` |
 | `planners-ppt-hell` | 通过 `init_svg_project.py --source "<Project>/.planners/by-page.md"` 直接解析逐页正文、素材与核查结果，制作 SVG 与 PPTX |
 
 ## 架构收敛原则

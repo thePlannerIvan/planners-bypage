@@ -20,7 +20,7 @@ const handoff = readFileSync(join(root, 'references/content-handoff.md'), 'utf8'
 assert(handoff.includes('不要求 Proposal') && handoff.includes('恢复原目录'), 'PPT Hell 资料入口无需 Proposal 且须恢复原项目');
 assert(handoff.includes('同一核查员续检') && handoff.includes('同一 Bypage 正式稿'), '返修必须使用同一活动稿件与核查上下文');
 
-for (const needle of ['.planners/storyline.md', '.planners/by-page.md', 'import-storyline-doc.mjs', 'validate-bypage-doc.mjs', 'doc-workbench.mjs', 'doc-surface.mjs']) {
+for (const needle of ['.planners/storyline.md', '.planners/by-page.md', 'import-storyline-doc.mjs', 'validate-bypage-doc.mjs', 'doc-workbench.mjs', 'doc-surface.mjs', 'doc-wait.mjs', 'export', 'planners-doc-workbench']) {
   assert(skill.includes(needle), `SKILL 必须指向文档形态入口：${needle}`);
 }
 for (const legacy of ['page_title', 'main_message', 'Page Content', 'asset-manifest', 'page-architecture']) {
@@ -50,7 +50,79 @@ try {
       notes: '',
     }],
   }, null, 2));
-  assert(jsonOutput(runNode(join(root, 'scripts/validate-source-index.mjs'), [sourceIndex])).valid, 'Source Index 2.1.0 必须验证真实文件');
+  assert(!existsSync(join(root, 'scripts/validate-source-index.mjs')), '已移除多余薄包装 scripts/validate-source-index.mjs');
+  const validateSourceIndex = moduleScript('planners-fact-check', 'scripts/validate-source-index.mjs');
+  assert(jsonOutput(runNode(validateSourceIndex, [sourceIndex])).valid, 'Source Index 2.1.0 必须通过 planners-fact-check 校验真实文件');
+
+  // references/source-reading.md provenance 枚举必须与契约一致
+  const sourceReading = readFileSync(join(root, 'references/source-reading.md'), 'utf8');
+  for (const forbidden of ['derived', 'unverified']) {
+    assert(!sourceReading.includes(forbidden), `source-reading.md 不应残留过期 provenance 取值：${forbidden}`);
+  }
+  for (const allowed of ['primary', 'secondary', 'press', 'summary']) {
+    assert(sourceReading.includes(allowed), `source-reading.md 必须列出 provenance 取值：${allowed}`);
+  }
+
+  // prepare-audit-sources.mjs：拒绝缺省/非法 provenance 静默洗白、先跳过 unread 再读盘算哈希、needs_blind_spots 仅报 partial/sampled
+  const prepareScript = join(root, 'scripts/prepare-audit-sources.mjs');
+  const makeAuditSource = (id, pathRel, status, provenance) => ({
+    source_id: id,
+    origin: { path: pathRel, sha256: null, bytes: 0 },
+    kind: 'document',
+    ...(provenance !== undefined ? { provenance } : {}),
+    role: '测试材料',
+    audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+    coverage: {
+      status,
+      scope: (status === 'partial' || status === 'sampled') ? '仅第 1 节' : null,
+      reason: (status === 'unread' || status === 'excluded') ? '未读/排除测试' : null,
+      impact_if_incomplete: status === 'unread' ? '未读风险说明' : null,
+      counts: null,
+    },
+    anchors: [],
+    conflicts: [],
+    notes: '',
+  });
+
+  // 1) 缺省 provenance 与非法 provenance 必须显式报错，且不改写磁盘上的 source-index.json
+  for (const [label, badProv] of [['missing', undefined], ['invalid', 'derived']]) {
+    const badIndexPath = join(temp, `bad-${label}-source-index.json`);
+    const badRaw = JSON.stringify({
+      contract_version: 'source-index/2.1.0',
+      source_root: '.',
+      sources: [makeAuditSource('src-bad', 'source/research.md', 'full', badProv)],
+      blind_spots: [],
+    }, null, 2);
+    writeFileSync(badIndexPath, badRaw);
+    const badRes = runNode(prepareScript, ['--source-index', badIndexPath], { allowFailure: true });
+    assert(badRes.status !== 0, `非 unread 来源 provenance=${String(badProv)} 必须报错，实际退出 0`);
+    assert(readFileSync(badIndexPath, 'utf8') === badRaw, '报错时不得把缺省 provenance 洗白写回磁盘');
+  }
+
+  // 2) unread 必须在 existsSync/readFileSync/sha256 前跳过，且 needs_blind_spots 仅包含 partial/sampled
+  writeFileSync(join(temp, 'source/partial.md'), Buffer.from('# Partial\n'));
+  writeFileSync(join(temp, 'source/sampled.md'), Buffer.from('# Sampled\n'));
+  writeFileSync(join(temp, 'source/excluded.md'), Buffer.from('# Excluded\n'));
+  const mixedIndexPath = join(temp, 'mixed-source-index.json');
+  writeFileSync(mixedIndexPath, JSON.stringify({
+    contract_version: 'source-index/2.1.0',
+    source_root: '.',
+    sources: [
+      makeAuditSource('src-full', 'source/research.md', 'full', 'primary'),
+      makeAuditSource('src-partial', 'source/partial.md', 'partial', 'secondary'),
+      makeAuditSource('src-sampled', 'source/sampled.md', 'sampled', 'press'),
+      makeAuditSource('src-excluded', 'source/excluded.md', 'excluded', 'summary'),
+      makeAuditSource('src-unread', 'source/missing-huge-video.mp4', 'unread', undefined),
+    ],
+    blind_spots: [],
+  }, null, 2));
+  const prepOut = jsonOutput(runNode(prepareScript, ['--source-index', mixedIndexPath]));
+  const updatedMixed = JSON.parse(readFileSync(mixedIndexPath, 'utf8'));
+  const unreadEntry = updatedMixed.sources.find(s => s.source_id === 'src-unread');
+  assert(unreadEntry.origin.sha256 === null, 'unread 来源必须在读盘算哈希前跳过，sha256 保持 null');
+  assert(!('provenance' in unreadEntry), 'unread 来源不应被补写 provenance');
+  assert(JSON.stringify(prepOut.needs_blind_spots) === JSON.stringify(['src-partial', 'src-sampled']),
+    `needs_blind_spots 只能包含 partial/sampled，实际：${JSON.stringify(prepOut.needs_blind_spots)}`);
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

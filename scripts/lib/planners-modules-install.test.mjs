@@ -28,13 +28,19 @@ import {
   moduleNotFound,
   verifyInstall,
 } from './planners-modules-install.mjs';
-import { libraryRootFor, moduleCandidates } from './planners-modules.mjs';
+import { libraryRootFor, moduleCandidates, resolveModule } from './planners-modules.mjs';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 const LIBRARY_ROOT = (() => {
   let current = HERE;
   for (let depth = 0; depth < 12; depth += 1) {
-    if (current.endsWith('/02-skills-library')) return current;
+    if (
+      existsSync(join(current, '00-system'))
+      && existsSync(join(current, 'validate_library.py'))
+      && existsSync(join(current, 'publish_skills.py'))
+    ) {
+      return current;
+    }
     const parent = resolve(current, '..');
     if (parent === current) break;
     current = parent;
@@ -112,7 +118,7 @@ test('① 安装根优先级：install_dir > home(含该模组/不存在) > 默�
 });
 
 test('② 禁地断言：库工作树内 / runtime 技能目录 / 系统目录一律拒绝', () => {
-  assert.ok(LIBRARY_ROOT && LIBRARY_ROOT.endsWith('/02-skills-library'), '测试没找到库根');
+  assert.ok(LIBRARY_ROOT, '测试没找到库根');
   const home = '/tmp/pm-home';
   const inside = join(LIBRARY_ROOT, '00-system', MODULE);
   assert.throws(() => assertInstallTargetAllowed(inside, { home, libraryRoot: LIBRARY_ROOT }), /工作树内/);
@@ -124,6 +130,10 @@ test('② 禁地断言：库工作树内 / runtime 技能目录 / 系统目录�
     () => assertInstallTargetAllowed(join(home, '.codex', 'skills', MODULE), { home }),
     /runtime 技能目录/,
   );
+  assert.throws(
+    () => assertInstallTargetAllowed(join(home, '.dsh', 'skills', MODULE), { home }),
+    /runtime 技能目录/,
+  );
   assert.throws(() => assertInstallTargetAllowed('/usr/lib/' + MODULE, { home }), /系统目录/);
   assert.doesNotThrow(() =>
     assertInstallTargetAllowed(join(home, '.planners-modules', MODULE), { home, libraryRoot: LIBRARY_ROOT }));
@@ -133,7 +143,7 @@ test('③ 用户级候选永远排在最后（不许遮蔽已发布副本 / mono
   const candidates = moduleCandidates(MODULE);
   assert.ok(candidates.length > 1);
   assert.equal(candidates[candidates.length - 1], join(installRootFor({ name: MODULE }).root, MODULE));
-  const repoCopies = candidates.slice(0, -1).filter(c => c.includes('02-skills-library'));
+  const repoCopies = candidates.slice(0, -1).filter(c => c.includes(LIBRARY_ROOT));
   assert.ok(repoCopies.length > 0, '原有候选被弄丢了');
   for (const candidate of repoCopies) {
     assert.ok(candidates.indexOf(candidate) < candidates.length - 1);
@@ -395,4 +405,37 @@ test('⑭ REF 指到一个不存在的 ref：如实失败、不留半成品、�
   assert.ok(!existsSync(join(installDir, MODULE)));
   assert.ok(!readdirSync(installDir).some(entry => entry.startsWith('.pm-staging-')));
   assert.equal(verifyInstall(join(installDir, MODULE), MODULE).ok, false);
+});
+
+test('⑮ planners-doc-workbench 已登记且本地解析复验锚点（跳过空目录与缺锚点目录）', () => {
+  assert.ok(MODULE_SPECS['planners-doc-workbench'], 'MODULE_SPECS 必须登记 planners-doc-workbench');
+  const root = scratch();
+  const docMod = 'planners-doc-workbench';
+  const emptyHome = join(root, 'empty-home');
+  mkdirSync(join(emptyHome, docMod), { recursive: true });
+  const partialHome = join(root, 'partial-home');
+  mkdirSync(join(partialHome, docMod), { recursive: true });
+  writeFileSync(join(partialHome, docMod, 'SKILL.md'), '# partial\n');
+  const validHome = join(root, 'valid-home');
+  const validDir = fakeModule(validHome, docMod);
+
+  const prevHome = process.env.PLANNERS_MODULES_HOME;
+  const prevNoAuto = process.env.PLANNERS_NO_AUTO_INSTALL;
+  try {
+    process.env.PLANNERS_NO_AUTO_INSTALL = '1';
+
+    process.env.PLANNERS_MODULES_HOME = emptyHome;
+    assert.notEqual(resolve(resolveModule(docMod)), resolve(join(emptyHome, docMod)));
+
+    process.env.PLANNERS_MODULES_HOME = partialHome;
+    assert.notEqual(resolve(resolveModule(docMod)), resolve(join(partialHome, docMod)));
+
+    process.env.PLANNERS_MODULES_HOME = validHome;
+    assert.equal(resolve(resolveModule(docMod)), resolve(validDir));
+  } finally {
+    if (prevHome === undefined) delete process.env.PLANNERS_MODULES_HOME;
+    else process.env.PLANNERS_MODULES_HOME = prevHome;
+    if (prevNoAuto === undefined) delete process.env.PLANNERS_NO_AUTO_INSTALL;
+    else process.env.PLANNERS_NO_AUTO_INSTALL = prevNoAuto;
+  }
 });

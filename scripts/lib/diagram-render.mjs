@@ -299,9 +299,9 @@ export async function parseCopyPages(copyPath) {
   const raw = readFileSync(copyPath, 'utf8').replace(/\r\n/g, '\n');
   if (/^---\n(?:[^\n]*\n)*?contract:\s*planners-doc\/2\s*\n/.test(raw.slice(0, 500))) {
     const { parseDocument } = await import(pathToFileURL(
-      moduleScript('planners-review-core', 'scripts/lib/doc-blocks.mjs'),
+      moduleScript('planners-doc-workbench', 'scripts/lib/doc-blocks.mjs'),
     ));
-    const parsed = parseDocument(raw, { checkImages: false });
+    const parsed = parseDocument(raw, { checkImages: false, profile: 'deck' });
     return parsed.pages.map((page, index) => ({
       page_number: index + 1,
       body: page.blocks.map(block => block.raw).join('\n'),

@@ -5,14 +5,14 @@
  * 用法：node validate-bypage-doc.mjs <by-page.md> [--assets <doc-assets 清单>] [--text]
  *
  * 它不另造解析器：
- *   · 结构校验（文档头、章节/页/标题块层级、锚点、图片、空页）交给 planners-review-core 的
- *     `scripts/validate-doc.mjs`，回执与退出码原样合并；
+ *   · 结构校验（文档头、章节/页/标题块层级、锚点、图片、空页）交给 planners-doc-workbench 的
+ *     `scripts/validate-doc.mjs`（`--profile deck`），回执与退出码原样合并；
  *   · Bypage 规则复用同一个切块实现 `scripts/lib/doc-blocks.mjs` 的 parseDocument，
  *     只读 pages[].blocks 与 pages[].sources，不重新切一遍 Markdown。
  *
- * 它加的规则（只评价「每页有没有把三段写全、出处有没有随文档交付」，不评价文案好不好）：
- *   · 页内三段 `### 正文 / 口播 / 制作` 各一次，按这个顺序；
- *   · 正文非空；
+ * 它加的规则（只评价「每页有没有把必填分节与出处随文档交付」，不评价文案好不好）：
+ *   · 页内只认 `### 正文 / 口播 / 制作`，出现时按这个顺序且每段最多一次；
+ *   · `### 正文` 必填且非空；`### 口播` 与 `### 制作` 按需留空或省略；
  *   · 页末有连续的引用作为出处区（来源随文档交付）；出处不是标题块；
  *   · 正文引用到的图必须登记在同名 `doc-assets/1` 清单里（文件存在由公共校验器负责）。
  *
@@ -26,6 +26,7 @@ import { moduleScript } from './lib/planners-modules.mjs';
 
 const CONTRACT = 'planners-doc/2';
 const SECTIONS = ['正文', '口播', '制作'];
+const REQUIRED_SECTIONS = ['正文'];
 
 const usage = () => {
   console.error('用法：node validate-bypage-doc.mjs <by-page.md> [--assets <doc-assets 清单>] [--text]');
@@ -56,15 +57,15 @@ let parseDocument;
 let TYPE_NAMES;
 let imageReferences;
 try {
-  coreValidator = moduleScript('planners-review-core', 'scripts/validate-doc.mjs');
+  coreValidator = moduleScript('planners-doc-workbench', 'scripts/validate-doc.mjs');
   ({ parseDocument, TYPE_NAMES, imageReferences } = await import(pathToFileURL(
-    moduleScript('planners-review-core', 'scripts/lib/doc-blocks.mjs'))));
+    moduleScript('planners-doc-workbench', 'scripts/lib/doc-blocks.mjs'))));
 } catch (error) {
-  failSetup(`无法加载 planners-review-core：${error.message}`);
+  failSetup(`无法加载 planners-doc-workbench：${error.message}`);
 }
 
 // ① 结构：公共校验器说了算，不复制它的错误码。
-const structural = spawnSync(process.execPath, [coreValidator, docPath], {
+const structural = spawnSync(process.execPath, [coreValidator, docPath, '--profile', 'deck'], {
   encoding: 'utf8',
   maxBuffer: 16 * 1024 * 1024,
   env: process.env,
@@ -74,18 +75,18 @@ if (structural.status === 2) {
   process.exit(2);
 }
 if (structural.status !== 0 && structural.status !== 1) {
-  failSetup(`planners-review-core 的 validate-doc.mjs 没有正常结束：${structural.stderr || structural.status}`);
+  failSetup(`planners-doc-workbench 的 validate-doc.mjs 没有正常结束：${structural.stderr || structural.status}`);
 }
 let receipt;
 try {
   receipt = JSON.parse(structural.stdout);
 } catch {
-  failSetup(`planners-review-core 的 validate-doc.mjs 没有返回 JSON：${structural.stdout.slice(0, 400)}`);
+  failSetup(`planners-doc-workbench 的 validate-doc.mjs 没有返回 JSON：${structural.stdout.slice(0, 400)}`);
 }
 
 // ② Bypage 规则：用的是同一个 parseDocument，只读已经切好的 pages / blocks。
 const raw = readFileSync(docPath, 'utf8');
-const parsed = parseDocument(raw, { checkImages: false });
+const parsed = parseDocument(raw, { checkImages: false, profile: 'deck' });
 const errors = [];
 const warnings = [];
 let pagesWithSections = 0;
@@ -136,11 +137,11 @@ for (const page of (isByPage ? parsed.pages : [])) {
     sectionBlocks.set(title, heading);
   }
 
-  const missing = SECTIONS.filter((title) => !sectionBlocks.has(title));
+  const missing = REQUIRED_SECTIONS.filter((title) => !sectionBlocks.has(title));
   for (const title of missing) {
     errors.push({
       code: 'page_section_missing',
-      message: `每页三段要写全：缺少「${title}」段`,
+      message: `每页必须有「${title}」段：缺少「${title}」段`,
       line: page.line,
       page: pageLabel(page),
       block: null,
@@ -149,24 +150,25 @@ for (const page of (isByPage ? parsed.pages : [])) {
   }
   if (missing.length === 0) pagesWithSections += 1;
 
-  // 顺序：三段必须按 正文 → 口播 → 制作 排。
+  // 顺序：已出现的小节必须按 正文 → 口播 → 制作 排。
   const present = headings
     .map((heading) => ({ heading, title: (heading.text ?? '').trim() }))
     .filter(({ title }) => SECTIONS.includes(title));
   for (let index = 1; index < present.length; index += 1) {
     if (SECTIONS.indexOf(present[index].title) < SECTIONS.indexOf(present[index - 1].title)) {
-      push('page_section_order', `三段顺序是 ${SECTIONS.join(' → ')}；「${present[index].title}」放错了位置`,
+      push('page_section_order', `分节顺序是 ${SECTIONS.join(' → ')}；「${present[index].title}」放错了位置`,
         page, present[index].heading);
       break;
     }
   }
 
-  // 正文：必须真的写了内容。
+  // 正文：必须真的写了内容（排除紧随其后的页末出处引用块）。
   const bodyHeading = sectionBlocks.get('正文');
   if (bodyHeading) {
     const after = page.blocks.slice(page.blocks.indexOf(bodyHeading) + 1);
     const nextHeading = after.findIndex((block) => block.type === 'heading');
-    const content = nextHeading === -1 ? after : after.slice(0, nextHeading);
+    const rawContent = nextHeading === -1 ? after : after.slice(0, nextHeading);
+    const content = rawContent.filter((block) => !block.inSources);
     if (!content.some((block) => block.raw.trim() !== '')) {
       push('page_body_empty', '正文不能为空：写出观众实际看到的完整文案', page, bodyHeading);
     }
@@ -202,9 +204,9 @@ let assetsReceipt = null;
 if (images.length > 0) {
   let assetValidator;
   try {
-    assetValidator = moduleScript('planners-review-core', 'scripts/validate-doc-assets.mjs');
+    assetValidator = moduleScript('planners-doc-workbench', 'scripts/validate-doc-assets.mjs');
   } catch (error) {
-    failSetup(`无法加载 planners-review-core 的资产校验器：${error.message}`);
+    failSetup(`无法加载 planners-doc-workbench 的资产校验器：${error.message}`);
   }
   const args = [docPath, ...(assetsArg ? ['--manifest', resolve(assetsArg)] : [])];
   const run = spawnSync(process.execPath, [assetValidator, ...args], { encoding: 'utf8', env: process.env });
@@ -243,7 +245,7 @@ if (textOutput) {
     console.log(`ERROR [${error.code}] ${where ? `${where}：` : ''}${error.message}`);
   }
   console.log(valid
-    ? `\n合规：${checked.chapters} 章 ${checked.pages} 页；${checked.pages_with_sections} 页三段齐全、${checked.source_blocks} 条页末出处；${allWarnings.length} 个警告`
+    ? `\n合规：${checked.chapters} 章 ${checked.pages} 页；${checked.pages_with_sections} 页分节合规、${checked.source_blocks} 条页末出处；${allWarnings.length} 个警告`
     : `\n不合规：${allErrors.length} 个错误、${allWarnings.length} 个警告`);
 } else {
   console.log(JSON.stringify({ contract: CONTRACT, valid, errors: allErrors, warnings: allWarnings, checked }, null, 2));

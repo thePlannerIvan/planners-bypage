@@ -53,6 +53,14 @@ export const MODULE_SPECS = {
       'scripts/review-host.mjs',
     ],
   },
+  'planners-doc-workbench': {
+    anchors: [
+      'SKILL.md',
+      'review-backend.json',
+      'scripts/doc-workbench.mjs',
+      'scripts/validate-doc.mjs',
+    ],
+  },
   'planners-source-index': {
     anchors: [
       'SKILL.md',
@@ -148,6 +156,8 @@ export function assertInstallTargetAllowed(target, testPaths = {}) {
     join(home, '.codex', 'skills'),
     join(home, '.claude', 'skills'),
     join(home, '.gemini', 'config', 'skills'),
+    join(home, '.dsh', 'skills'),
+    join(home, '.agents', 'skills'),
   ];
   for (const v of variants) {
     for (const dir of runtimeDirs) {
