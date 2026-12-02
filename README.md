@@ -12,14 +12,14 @@
 ## 核心链路：两件事做到位
 
 1. **写出适合编程 PPT 的逐页稿（`.planners/by-page.md`）**：结合 [`slide-copy`](https://github.com/thePlannerIvan/slide-copy) 与 [`planners-method-wiki`](https://github.com/thePlannerIvan/planners-method-wiki) 的「页面表达结构」，把每页展开为结构清晰、单位与口径明确的必填 `正文`（`口播 / 制作` 按需留空或省略）与页末 `>` 来源出处。
-2. **后台深抽检与独立事实核查**：把重点 PDF / Office 报告自动抽建审阅底账（`source-index/2.1.0`），交给独立的 [`planners-fact-check`](https://github.com/thePlannerIvan/planners-fact-check) 严查每一条数据、主体与时间引用，并通过 [`planners-doc-workbench`](https://github.com/thePlannerIvan/planners-doc-workbench) 工作台与人对齐最终文案后直接交给 [`planners-ppt-hell`](https://github.com/thePlannerIvan/planners-ppt-hell)。
+2. **后台深抽检与独立事实核查**：把重点 PDF / Office 报告自动抽建审阅底账（`source-index/2.1.0`），交给独立的 [`planners-fact-check`](https://github.com/thePlannerIvan/planners-fact-check) 严查每一条数据、主体与时间引用，并通过 [`planners-md`](https://github.com/thePlannerIvan/planners-md) 与人对齐最终文案后直接交给 [`planners-ppt-hell`](https://github.com/thePlannerIvan/planners-ppt-hell)。
 
 ```text
 planners-proposal (.planners/storyline.md) 或 原始项目资料
   → 1. import-storyline-doc.mjs 导入骨架 & prepare-audit-sources.mjs 补齐底账
   → 2. 查 Method Wiki 页面表达结构 + slide-copy 写成可编程 PPT 的 by-page.md
-  → 3. 独立 planners-fact-check 核查 → validate-fact-audit.mjs 门禁
-  → 4. 打开实时文字工作台（DSH 侧栏 / 本地浏览器）多轮块级修改（含 task.diff）
+  → 3. 独立 planners-fact-check 核查 → planners-fact-check/scripts/validate-fact-audit.mjs --gate 门禁
+  → 4. 打开 Planners-md（DSH 侧栏 / 本地浏览器）进行行内红绿修订、存疑标记与 Cmd+K 协同定稿
   → 5. 直接交给 planners-ppt-hell（init_svg_project.py --source 自动解析 by-page.md）
 ```
 
@@ -29,8 +29,8 @@ planners-proposal (.planners/storyline.md) 或 原始项目资料
 
 ```bash
 npm test
-node scripts/validate-bypage-doc.mjs "<Project>/.planners/by-page.md"
-node scripts/validate-fact-audit.mjs --audit "<Project>/.planners/fact-audit.json" --copy "<Project>/.planners/by-page.md"
+node scripts/check.mjs "<Project>/.planners/by-page.md"
+node "<planners-fact-check>/scripts/validate-fact-audit.mjs" "<Project>/.planners/fact-audit.json" --gate
 ```
 
 ---

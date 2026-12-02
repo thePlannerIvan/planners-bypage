@@ -5,12 +5,12 @@
  *   · 校验在公共 validate-doc.mjs 之上，只加 Bypage 三段规则、页末出处与图片登记；
  *   · 删正文 / 删页末出处 必须被拒，出处不在页末要报警；
  *   · 从 Storyline 文档交接过来，页、主张与来源不丢；
- *   · 工作台按块读出并改通，块级反馈能在含图、含表、含出处的页上派发。
+ *   · Planners-md 读取纯文档、validate-assets 校验 doc-assets/1、批注派发、suggest 推送与采纳落盘闭环。
  *
- * 文档用例按 planners-doc/2 写，必须解析到含统一块模型与双模式的 planners-doc-workbench：
+ * 必须解析到 Planners-md：
  *
- *   PLANNERS_MODULES_HOME=<含 planners-doc-workbench/ 的目录> node evals/bypage-doc/run.mjs
- *   PLANNERS_DOC_WORKBENCH_HOME=<planners-doc-workbench 检出目录> node evals/bypage-doc/run.mjs
+ *   PLANNERS_MODULES_HOME=<含 planners-md/ 的目录> node evals/bypage-doc/run.mjs
+ *   PLANNERS_MD_HOME=<planners-md 检出目录> node evals/bypage-doc/run.mjs
  *
  * 后者只被本套与其余文档用例翻译成 PLANNERS_MODULES_HOME；正式环境不需要它们。
  */
@@ -22,35 +22,34 @@ import { pathToFileURL } from 'node:url';
 import { assert, jsonOutput, pass } from '../lib/assert.mjs';
 import { moduleScript } from '../../scripts/lib/planners-modules.mjs';
 
-const localWorkbench = process.env.PLANNERS_DOC_WORKBENCH_HOME;
-if (localWorkbench) {
-  const modulesHome = mkdtempSync(join(tmpdir(), 'bypage-doc-modules-'));
-  symlinkSync(resolve(localWorkbench), join(modulesHome, 'planners-doc-workbench'), 'dir');
+const localEditor = process.env.PLANNERS_MD_HOME;
+if (localEditor) {
+  const modulesHome = mkdtempSync(join(tmpdir(), 'bypage-md-modules-'));
+  symlinkSync(resolve(localEditor), join(modulesHome, 'planners-md'), 'dir');
   process.env.PLANNERS_MODULES_HOME = modulesHome;
-  process.env.PLANNERS_NO_AUTO_INSTALL = '1';
 }
 
 const root = resolve(import.meta.dirname, '../..');
 const fixtures = join(root, 'evals', 'fixtures');
-const validator = join(root, 'scripts', 'validate-bypage-doc.mjs');
+const validator = join(root, 'scripts', 'check.mjs');
 const template = join(root, 'templates', 'by-page.md');
 const sample = join(fixtures, 'labbrand-by-page.md');
 const storyline = join(fixtures, 'labbrand-storyline.md');
 
 function coreScript(relPath) {
   try {
-    return moduleScript('planners-doc-workbench', relPath);
+    return moduleScript('planners-md', relPath);
   } catch (error) {
-    throw new Error('本测试依赖含 planners-doc/2 的 planners-doc-workbench；'
-      + '设 PLANNERS_DOC_WORKBENCH_HOME=<检出目录> 再跑。\n' + error.message);
+    throw new Error('本测试依赖 planners-md；'
+      + '设 PLANNERS_MD_HOME=<检出目录> 再跑。\n' + error.message);
   }
 }
-coreScript('scripts/validate-doc.mjs');
+const plannersMdCli = coreScript('scripts/planners-md.mjs');
 
 function validate(file, args = [], status = 0) {
   const result = spawnSync(process.execPath, [validator, file, ...args], { encoding: 'utf8', env: process.env });
   assert(result.status === status,
-    `validate-bypage-doc 退出码应为 ${status}，实际 ${result.status}\n${result.stdout}\n${result.stderr}`);
+    `check.mjs 退出码应为 ${status}，实际 ${result.status}\n${result.stdout}\n${result.stderr}`);
   return JSON.parse(result.stdout);
 }
 const codes = (receipt) => (receipt.errors || []).map((error) => error.code);
@@ -276,111 +275,114 @@ assert(overwrite.status !== 0 && /已存在|保留|覆盖/.test(overwrite.stderr
 const notStoryline = spawnSync(process.execPath, [importer, '--storyline', sample, '--output', join(temp, 'wrong.md')], { encoding: 'utf8', env: process.env });
 assert(notStoryline.status !== 0, 'Storyline 交接只接收 doc: storyline 的文档');
 
-// 10. 工作台：按块读出三段与页末出处，含图 / 含表 / 含出处页可改、可派发块级反馈。
-const { startDocWorkbench } = await import(pathToFileURL(coreScript('scripts/doc-workbench.mjs')));
+// 10. Planners-md：读取纯净文档（零磁盘锚点）、派发批注、推送 replace 建议并点选采纳落盘。
+const { startServer } = await import(pathToFileURL(coreScript('scripts/lib/server.mjs')));
 const workDir = join(temp, 'workbench');
 mkdirSync(join(workDir, '.planners'), { recursive: true });
 const docPath = join(workDir, '.planners', 'by-page.md');
 writeFileSync(docPath, sampleText);
 cpSync(join(fixtures, 'assets'), join(workDir, '.planners', 'assets'), { recursive: true });
-const workbench = await startDocWorkbench({ docPath, port: 0 });
+const sampleAssets = JSON.parse(readFileSync(join(fixtures, 'labbrand-by-page.assets.json'), 'utf8'));
+sampleAssets.doc = 'by-page.md';
+writeFileSync(join(workDir, '.planners', 'by-page.assets.json'), JSON.stringify(sampleAssets, null, 2));
+const srv = await startServer({ docPath, port: 0, idleExitGraceMs: 0 });
 try {
-  const home = await fetch(workbench.url);
-  assert(home.ok && (await home.text()).includes('文字工作台'), '工作台页面必须能打开');
-  const first = await (await fetch(`${workbench.url}/api/doc`)).json();
-  assert(first.contract === 'planners-doc/2' && first.doc === 'by-page' && first.project === '朗标笔试案',
-    '工作台要读出文档头三元组');
-  assert(first.pages.length === 4, '工作台要按页读出 4 页', JSON.stringify(first.pages.length));
-  assert(first.blocks.length >= 40, '工作台要按块读出三段与内容', JSON.stringify(first.blocks.length));
-  assert(first.blocks.every((block) => block.anchor), '打开后每个块都要有锚点');
-  assert(workbench.repairs.length > 0, '样例不手写锚点，工作台打开时补写');
-  assert(first.assets.length === 1 && first.assets[0].anchors.length === 2,
-    '图块按 doc-assets/1 登记，同一张图的两个引用都绑到锚点', JSON.stringify(first.assets));
-  const workbenchText = readFileSync(docPath, 'utf8');
-  assert(workbenchText.includes('<!-- b:'), '补写的锚点必须落盘');
+  const home = await fetch(srv.baseUrl);
+  assert(home.ok && (await home.text()).includes('Planners-md'), 'Planners-md 页面必须能打开');
+  const first = await (await fetch(`${srv.baseUrl}/api/doc`)).json();
+  assert(first.frontmatter?.contract === 'planners-doc/2'
+    && first.frontmatter?.doc === 'by-page'
+    && first.frontmatter?.project === '朗标笔试案',
+  'Planners-md 要读出文档头三元组');
+  const pagesOutline = first.outline.filter((h) => h.level === 2);
+  assert(pagesOutline.length === 4, 'Planners-md 大纲要读出 4 页', JSON.stringify(pagesOutline.length));
+  assert(first.blocks.length >= 40, 'Planners-md 要解析出全部内容块', JSON.stringify(first.blocks.length));
+  assert(!readFileSync(docPath, 'utf8').includes('<!-- b:'), '打开纯净文档不得向磁盘写入私有锚点');
 
-  const pageOf = (snapshot, title) => snapshot.pages.find((page) => page.title === title);
-  const blocksOf = (snapshot, page) => snapshot.blocks.filter((block) => block.page.key === page.key);
-  const targetPage = pageOf(first, '新品类叫「植物节律液」，卖的是状态切换');
-  const targetBlocks = blocksOf(first, targetPage);
+  const pageBlocks = first.blocks.filter((block) => block.headingPath.includes('新品类叫「植物节律液」，卖的是状态切换'));
   for (const section of ['正文', '口播', '制作']) {
-    assert(targetBlocks.some((block) => block.type === 'heading' && block.raw.includes(`### ${section}`)),
-      `工作台要按块读出「${section}」段`);
+    assert(pageBlocks.some((block) => block.type === 'heading' && block.raw.includes(`### ${section}`)),
+      `要解析出「${section}」段`);
   }
-  assert(!targetBlocks.some((block) => block.type === 'heading' && block.raw.includes('Sources')),
+  assert(!pageBlocks.some((block) => block.type === 'heading' && block.raw.includes('Sources')),
     '出处不再是标题块：页末引用就是出处区');
-  assert(targetBlocks.some((block) => block.type === 'table'), '含表页要读出表格块');
-  assert(targetBlocks.some((block) => block.type === 'image'), '含图页要读出图片块');
-  assert(targetBlocks.some((block) => block.type === 'quote' && block.page.title === targetPage.title && block.raw.includes('替代品与场景')),
+  assert(pageBlocks.some((block) => block.type === 'table'), '含表页要读出表格块');
+  assert(pageBlocks.some((block) => block.type === 'paragraph' && block.raw.includes('circadian-moments.svg')), '含图页要读出图片引用');
+  assert(pageBlocks.some((block) => block.type === 'blockquote' && block.raw.includes('替代品与场景')),
     '含出处页要读出来源引用块');
 
-  // 真的改一块：只换这一块的 raw，落盘后仍是合规文档。
-  const body = targetBlocks.find((block) => block.type === 'paragraph' && block.raw.startsWith('定义新品类'));
+  // 提交一条批注并派发至旁路队列 tasks.json
+  const body = pageBlocks.find((block) => block.type === 'paragraph' && block.raw.startsWith('定义新品类'));
   assert(body, '含表页要能定位到正文段落');
-  const editedBody = `${body.raw.trimEnd()}（工作台已改）`;
-  const saved = await fetch(`${workbench.url}/api/block`, {
+  const noteAdded = await fetch(`${srv.baseUrl}/api/note`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ anchor: body.anchor, content: editedBody, base_sha256: first.sha256, base_block_sha256: body.sha256 }),
-  });
-  assert(saved.ok, '工作台必须能按块保存这次修改', await saved.text());
-  assert(readFileSync(docPath, 'utf8').includes('（工作台已改）'), '修改必须落盘');
-  validate(docPath);
-
-  // 块级反馈：同一页的正文、图片、表格、来源各绑一块提交，派发到本地收件箱。
-  const second = await (await fetch(`${workbench.url}/api/doc`)).json();
-  const feedbackPage = pageOf(second, '新品类叫「植物节律液」，卖的是状态切换');
-  const pageBlocks = blocksOf(second, feedbackPage);
-  const pick = (type, includes) => pageBlocks.find((block) => block.type === type && (!includes || block.raw.includes(includes)));
-  const feedbackTargets = [
-    pick('paragraph', '定义新品类'),
-    pick('image', 'circadian-moments.svg'),
-    pick('table', '使用场景'),
-    pick('quote', '替代品与场景'),
-  ].filter(Boolean);
-  assert(feedbackTargets.length === 4, '含图、含表、含出处的页要能选中四类块', JSON.stringify(feedbackTargets.map((block) => block.type)));
-  const feedback = await fetch(`${workbench.url}/api/feedback`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', origin: srv.baseUrl },
     body: JSON.stringify({
-      scope: 'blocks',
+      scope: 'fragment',
       text: '把这一页写紧一点；图、表、来源都保留，只改正文措辞。',
-      anchors: feedbackTargets.map((block) => block.anchor),
+      anchor: { headingPath: body.headingPath, exact: body.raw },
     }),
   });
-  const feedbackReceipt = await feedback.json();
-  assert(feedback.ok && feedbackReceipt.task.scope === 'blocks', '块级反馈必须能提交', JSON.stringify(feedbackReceipt));
-  assert(feedbackReceipt.task.blocks.length === 4, '任务要带四块的锚点与内容指纹', JSON.stringify(feedbackReceipt.task.blocks));
-  assert(feedbackReceipt.task.doc.doc === 'by-page' && feedbackReceipt.task.doc.contract === 'planners-doc/2',
-    '任务要说明它指向哪份 by-page 文档');
-  assert(feedbackReceipt.dispatch.channel === 'inbox', '没有插件时派发进本地收件箱', JSON.stringify(feedbackReceipt.dispatch));
-  const inbox = jsonOutput(spawnSync(process.execPath, [coreScript('scripts/doc-inbox.mjs'), 'list', docPath], { encoding: 'utf8', env: process.env }));
-  assert(inbox.tasks.length === 1 && inbox.tasks[0].id === feedbackReceipt.task.id,
-    '本地收件箱要能读回这条任务', JSON.stringify(inbox));
-  const claim = await (await fetch(`${workbench.url}/api/task/claim`, {
+  assert(noteAdded.ok, '添加批注必须成功', await noteAdded.clone().text());
+  const submitted = await fetch(`${srv.baseUrl}/api/note/submit`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ task_id: feedbackReceipt.task.id }),
-  })).json();
-  assert(claim.ok && claim.task.status === 'processing', '模型能按任务开始处理（锁块）', JSON.stringify(claim));
-  const patched = await (await fetch(`${workbench.url}/api/patch`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      task_id: feedbackReceipt.task.id,
-      patches: [{ anchor: pick('paragraph', '定义新品类').anchor, content: `${editedBody}只改这一块。` }],
+    headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+    body: JSON.stringify({}),
+  });
+  const submitReceipt = await submitted.json();
+  assert(submitted.ok && submitReceipt.task?.kind === 'notes', '批注提交必须进入 tasks.json', JSON.stringify(submitReceipt));
+
+  const taskList = jsonOutput(spawnSync(process.execPath, [plannersMdCli, 'tasks', docPath], { encoding: 'utf8', env: process.env }));
+  assert(taskList.tasks.some((t) => t.id === submitReceipt.task.id), 'tasks CLI 要能读回这条任务', JSON.stringify(taskList));
+
+  const taken = jsonOutput(spawnSync(process.execPath, [plannersMdCli, 'tasks', docPath, '--take'], { encoding: 'utf8', env: process.env }));
+  assert(taken.task.id === submitReceipt.task.id && taken.task.status === 'claimed', 'tasks --take 必须领取任务', JSON.stringify(taken));
+
+  // 通过 suggest 推送 replace 建议（不直接写盘），再由编辑器采纳并完结任务
+  const editedBody = `${body.raw.trimEnd()}（工作台已改）`;
+  const sugPush = spawnSync(process.execPath, [plannersMdCli, 'suggest', docPath, '--json-stdin'], {
+    input: JSON.stringify({
+      suggestions: [{
+        kind: 'replace',
+        source: 'agent',
+        task_id: taken.task.id,
+        anchor: { headingPath: body.headingPath, exact: body.raw },
+        replacement: editedBody,
+        reason: '收紧正文表述',
+      }],
     }),
-  })).json();
-  assert(patched.ok && patched.applied.length === 1, '模型按块写回只应用指定的一块', JSON.stringify(patched));
-  assert(readFileSync(docPath, 'utf8').includes('只改这一块。'), '写回必须落盘');
-  assert(readFileSync(docPath, 'utf8').includes('![同一张时点图在品类页复用作替代关系示意]'),
-    '图中引用与表格、来源块不被这次写回动到');
+    encoding: 'utf8',
+    env: process.env,
+  });
+  assert(sugPush.status === 0, `suggest 推送必须成功：${sugPush.stderr}`);
+  const sugData = JSON.parse(sugPush.stdout);
+  assert(sugData.added.length === 1, 'suggest 应成功写入 1 条建议');
+  assert(!readFileSync(docPath, 'utf8').includes('（工作台已改）'), '未采纳前磁盘 .md 不得被模型直接改写');
+
+  const accepted = await fetch(`${srv.baseUrl}/api/suggest/decide`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+    body: JSON.stringify({ id: sugData.added[0].id, decision: 'accept' }),
+  });
+  assert(accepted.ok, '采纳建议必须成功', await accepted.clone().text());
+  const completed = jsonOutput(spawnSync(process.execPath, [
+    plannersMdCli, 'tasks', docPath, '--complete', taken.task.id, '--summary', '已推送建议',
+  ], { encoding: 'utf8', env: process.env }));
+  assert(completed.task.status === 'completed', 'tasks --complete 必须完结任务');
+
+  const diskAfter = readFileSync(docPath, 'utf8');
+  assert(diskAfter.includes('（工作台已改）'), '采纳后的修改必须落盘');
+  assert(!diskAfter.includes('<!-- b:'), '落盘后的 .md 不得残留任何私有锚点');
+  assert(diskAfter.includes('![同一张时点图在品类页复用作替代关系示意]'),
+    '图中引用与表格、来源块不被这次改写动到');
   validate(docPath);
+  const assetsVal = jsonOutput(spawnSync(process.execPath, [plannersMdCli, 'validate-assets', docPath], { encoding: 'utf8', env: process.env }));
+  assert(assetsVal.valid === true, 'planners-md validate-assets 必须通过', JSON.stringify(assetsVal));
 } finally {
-  await workbench.close();
+  await srv.close();
 }
 
-// 11. 跨技能 E2E：planners-proposal 校验 → import-storyline-doc → planners-bypage 校验 → 同 .planners/ 目录分桶并开 + /api/sync + clean 导出
+// 11. 跨技能 E2E：planners-proposal 校验 → import-storyline-doc → planners-bypage 校验 → 同 .planners/ 目录分桶并开 + /api/sync + 零锚点验证
 {
   const e2eProject = join(temp, 'e2e-coexist');
   const e2ePlanners = join(e2eProject, '.planners');
@@ -402,49 +404,41 @@ try {
   assert(bypageCheck.valid === true, 'E2E: 生成的 by-page.md 必须过 planners-bypage 校验', JSON.stringify(bypageCheck.errors));
 
   // 生成两份 DSH surface：同目录分桶隔离，互不覆盖
-  const surfaceCli = coreScript('scripts/doc-surface.mjs');
-  const storySurface = jsonOutput(spawnSync(process.execPath, [surfaceCli, e2eStoryline, '--json'], { encoding: 'utf8', env: process.env }));
-  const bypageSurface = jsonOutput(spawnSync(process.execPath, [surfaceCli, e2eByPage, '--json'], { encoding: 'utf8', env: process.env }));
+  const storySurface = jsonOutput(spawnSync(process.execPath, [plannersMdCli, 'surface', e2eStoryline, '--json'], { encoding: 'utf8', env: process.env }));
+  const bypageSurface = jsonOutput(spawnSync(process.execPath, [plannersMdCli, 'surface', e2eByPage, '--json'], { encoding: 'utf8', env: process.env }));
   assert(storySurface.ok && bypageSurface.ok, 'E2E: 两份工作稿都能生成 DSH surface');
-  assert(storySurface.surfacePath !== bypageSurface.surfacePath, 'E2E: 同目录双稿 surface 必须分桶隔离');
+  assert(storySurface.surface_path !== bypageSurface.surface_path, 'E2E: 同目录双稿 surface 必须分桶隔离');
   assert(storySurface.surface.id !== bypageSurface.surface.id, 'E2E: 同目录双稿 surface id 必须不同');
 
-  // 同时打开两份工作台，各自通过 /api/sync 增量改字并保持校验通过、互不串台
-  const wbStory = await startDocWorkbench({ docPath: e2eStoryline, port: 0, sessionId: 'e2e-story' });
-  const wbBypage = await startDocWorkbench({ docPath: e2eByPage, port: 0, sessionId: 'e2e-bypage' });
+  // 同时打开两份 Planners-md 服务，各自通过 /api/sync 增量改字并保持校验通过、互不串台
+  const srvStory = await startServer({ docPath: e2eStoryline, port: 0, sessionId: 'e2e-story', idleExitGraceMs: 0 });
+  const srvBypage = await startServer({ docPath: e2eByPage, port: 0, sessionId: 'e2e-bypage', idleExitGraceMs: 0 });
   try {
-    const snapStory = await (await fetch(`${wbStory.baseUrl}/api/doc`)).json();
-    const snapBypage = await (await fetch(`${wbBypage.baseUrl}/api/doc`)).json();
-    assert(snapStory.doc === 'storyline' && snapBypage.doc === 'by-page', 'E2E: 双工作台各自读出正确的 doc 类型');
-    assert(snapStory.blocks.some((b) => b.type === 'heading' && b.level === 2 && b.anchor),
-      'E2E: 统一块模型中 ## 标题块带独立锚点');
+    const snapStory = await (await fetch(`${srvStory.baseUrl}/api/doc`)).json();
+    const snapBypage = await (await fetch(`${srvBypage.baseUrl}/api/doc`)).json();
+    assert(snapStory.frontmatter?.doc === 'storyline' && snapBypage.frontmatter?.doc === 'by-page',
+      'E2E: 双服务各自读出正确的 doc 类型');
 
-    const storyTarget = snapStory.blocks.find((b) => b.type === 'paragraph' && b.raw.startsWith('主张：'));
-    const syncStory = await fetch(`${wbStory.baseUrl}/api/sync`, {
+    const syncStory = await fetch(`${srvStory.baseUrl}/api/sync`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', origin: srvStory.baseUrl },
       body: JSON.stringify({
+        session_id: srvStory.sessionId,
+        bind_token: srvStory.bindToken,
         base_sha256: snapStory.sha256,
-        blocks: snapStory.blocks.map((b) => (
-          b.anchor === storyTarget.anchor
-            ? { anchor: b.anchor, raw: `${b.raw.trimEnd()}（E2E主线已同步）` }
-            : { anchor: b.anchor, raw: b.raw, sha256: b.sha256 }
-        )),
+        content: snapStory.content.replace(/(主张：[^\n]+)/, '$1（E2E主线已同步）'),
       }),
     });
     assert(syncStory.ok, `E2E: storyline /api/sync 必须成功：${await syncStory.clone().text()}`);
 
-    const bypageTarget = snapBypage.blocks.find((b) => b.type === 'paragraph' && b.raw.trim().length > 0);
-    const syncBypage = await fetch(`${wbBypage.baseUrl}/api/sync`, {
+    const syncBypage = await fetch(`${srvBypage.baseUrl}/api/sync`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', origin: srvBypage.baseUrl },
       body: JSON.stringify({
+        session_id: srvBypage.sessionId,
+        bind_token: srvBypage.bindToken,
         base_sha256: snapBypage.sha256,
-        blocks: snapBypage.blocks.map((b) => (
-          b.anchor === bypageTarget.anchor
-            ? { anchor: b.anchor, raw: `${b.raw.trimEnd()}（E2E逐页已同步）` }
-            : { anchor: b.anchor, raw: b.raw, sha256: b.sha256 }
-        )),
+        content: snapBypage.content.replace(/(### 正文\n\n[^\n]+)/, '$1（E2E逐页已同步）'),
       }),
     });
     assert(syncBypage.ok, `E2E: by-page /api/sync 必须成功：${await syncBypage.clone().text()}`);
@@ -453,23 +447,15 @@ try {
     const bypageDisk = readFileSync(e2eByPage, 'utf8');
     assert(storyDisk.includes('（E2E主线已同步）') && !storyDisk.includes('（E2E逐页已同步）'), 'E2E: storyline 只含自己的修改');
     assert(bypageDisk.includes('（E2E逐页已同步）') && !bypageDisk.includes('（E2E主线已同步）'), 'E2E: by-page 只含自己的修改');
+    assert(!/<!--\s*b:/.test(storyDisk) && !/<!--\s*b:/.test(bypageDisk), 'E2E: 两份磁盘文件保持 100% 纯净无锚点');
 
     assert(jsonOutput(spawnSync(process.execPath, [proposalValidator, e2eStoryline], { encoding: 'utf8', env: process.env })).valid === true,
       'E2E: sync 后 storyline 仍过 planners-proposal 校验');
     assert(validate(e2eByPage).valid === true, 'E2E: sync 后 by-page 仍过 planners-bypage 校验');
-
-    // export --clean 剥离工作台锚点而不修改工作稿
-    const cleanOut = join(temp, 'by-page.clean.md');
-    const exported = spawnSync(process.execPath, [
-      coreScript('scripts/doc-workbench.mjs'), 'export', e2eByPage, '--clean', '--out', cleanOut,
-    ], { encoding: 'utf8', env: process.env });
-    assert(exported.status === 0, `E2E: export --clean 必须成功：${exported.stderr}`);
-    assert(!/<!--\s*b:/.test(readFileSync(cleanOut, 'utf8')), 'E2E: clean 导出不得残留工作台锚点');
-    assert(/<!--\s*b:/.test(readFileSync(e2eByPage, 'utf8')), 'E2E: export --clean 不得修改源工作稿');
   } finally {
-    await wbStory.close();
-    await wbBypage.close();
+    await srvStory.close();
+    await srvBypage.close();
   }
 }
 
-pass('By-page 文档：模板/真实样例如期通过；省略或留空可选口播/制作通过；删正文/缺正文/删页末出处/出处不在页末/错序或错拼小节/未登记图片与错文档类型被拒；Storyline 页/主张/来源 1:1 交接；工作台按块读出并改通、块级反馈在含图含表含出处页跑通；同目录双稿 E2E 与 clean 导出通过');
+pass('By-page 文档：模板/真实样例如期通过；省略或留空可选口播/制作通过；删正文/缺正文/删页末出处/出处不在页末/错序或错拼小节/未登记图片与错文档类型被拒；Storyline 页/主张/来源 1:1 交接；Planners-md 批注派发、suggest 建议与采纳落盘闭环；同目录双稿 E2E 与零锚点纯净性通过');

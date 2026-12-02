@@ -1,11 +1,11 @@
 # By-page 工作稿格式
 
-新项目的逐页文案只有一份工作稿：`<Project>/.planners/by-page.md`。它是一份普通的 `planners-doc/2`（`deck` 模式）文档，结构（文档头、章节 / 页 / 标题块、锚点、图片、页末出处）由 `planners-doc-workbench/contracts/planners-doc.md` 定义；本文件只规定 Bypage 怎么把三段写进去、怎么接住 Storyline、怎么交付来源与核查。
+新项目的逐页文案只有一份工作稿：`<Project>/.planners/by-page.md`。它是保持磁盘 100% 纯净无锚点的标准 Markdown 文档（带 `planners-doc/2` 文档头），通过 [`planners-md`](../../00-system/planners-md/contracts/planners-md.md) 打开协作；本文件规定 Bypage 怎么把三段写进去、怎么接住 Storyline、怎么交付来源与核查。
 
 - 模板：[`templates/by-page.md`](../templates/by-page.md)
 - 真实样例：[`evals/fixtures/labbrand-by-page.md`](../evals/fixtures/labbrand-by-page.md)（朗标笔试案，4 章 4 页，含图、表与页末出处）
-- 校验：`scripts/validate-bypage-doc.mjs`
-- 工作台：`planners-doc-workbench/scripts/doc-workbench.mjs`（本地）/ `doc-surface.mjs`（DSH 侧栏）
+- 校验：`scripts/check.mjs`
+- 编辑器：`planners-md/scripts/planners-md.mjs`（`open` 本地 / `surface` DSH 侧栏）
 
 ## 1. 文档头
 
@@ -42,7 +42,7 @@ project: 朗标笔试案
 - 页与页之间不加分隔符：`##` 本身就是边界。
 - 页内分节按 `正文 → 口播 → 制作` 排列，各最多出现一次；`正文` 必填，`口播` 与 `制作` 按模板留空或按需省略。三段之外的自定义标题块不被接受；需要说明的内容归入三段之一，或回上游改主线。
 - 出处不是标题块：它由页末连续的引用构成，位置就是语义。写 `### Sources` 会被拒（`page_section_unknown`），并提示改成页末引用。
-- 不手写块锚点（`<!-- b:… -->`）：工作台首次打开时补写，手写容易重复。
+- **保持磁盘纯净**：不手写或插入任何 `<!-- b:… -->` 私有注释锚点；`planners-md` 通过旁路模糊锚定定位批注与建议。
 
 ## 3. 三段写什么
 
@@ -64,8 +64,8 @@ project: 朗标笔试案
 ## 4. 图
 
 - 图只以文件形式进入文档：`![说明](相对路径)`，位图或 SVG 都行；相对路径相对文档所在目录解析。
-- 文件必须存在，且登记在与文档同名的 `doc-assets/1` 清单（`by-page.md` → `by-page.assets.json`）。契约见 `planners-doc-workbench/contracts/doc-assets.md`。
-- 清单是派生索引：工作台打开时按正文重建；正文引用决定用哪张图、放在哪。删掉图块条目随之消失；换文件只换字节，正文路径不变。
+- 文件必须存在，且登记在与文档同名的 `doc-assets/1` 清单（`by-page.md` → `by-page.assets.json`，纯无锚点文档 `anchors` 为 `[]`）。校验走 `scripts/check.mjs` 或 `planners-md/scripts/planners-md.mjs validate-assets`（契约见 `planners-md/contracts/planners-md.md`）。
+- 清单是派生索引：由 `render-diagrams.mjs --assets` 同步或手工维护；正文引用决定用哪张图、放在哪。删掉图块条目随之消失；换文件只换字节，正文路径不变。
 - 图块与文字块同等：可编辑、可反馈、可拖动；对图提反馈让模型重画时，正文引用路径不变。
 - 交互式图表不进文档；需要时以链接给出。示意图的文字源与渲染一致性归 `references/diagram-lifecycle.md`。
 
@@ -106,36 +106,38 @@ node scripts/import-storyline-doc.mjs --storyline "<Project>/.planners/storyline
 ## 7. 校验
 
 ```bash
-node scripts/validate-bypage-doc.mjs "<Project>/.planners/by-page.md" [--assets <doc-assets 清单>] [--text]
+node scripts/check.mjs "<Project>/.planners/by-page.md" [--assets <doc-assets 清单>] [--manifest <diagram-manifest.json>] [--source-index <source-index.json>] [--final] [--check-render] [--text]
 ```
 
-它先跑 `planners-doc-workbench/scripts/validate-doc.mjs --profile deck`（文档头、章节 / 页 / 标题块层级、锚点、图片存在、空页、页末出处），再用同一个切块实现 `lib/doc-blocks.mjs` 读页与块，加上第 2、3 节的 Bypage 规则；有图时再跑 `validate-doc-assets.mjs` 核对登记。**没有第二套解析器。**
+单一深模块 `scripts/check.mjs` 在进程内通过 `scripts/lib/markdown-outline.mjs` 一次性完成文档头、章节/页/三级小节、第 2/3 节 Bypage 规则、同级 `doc-assets/1` 清单及（可选）`diagram-manifest/1.0.0` 校验，不派生子进程。
 
-退出码：`0` 合规（可有警告）、`1` 不合规、`2` 用法、文件或依赖错误。JSON 回执沿用公共校验器的形状，`checked` 额外给出 `pages_with_sections`、`body_blocks`、`source_blocks`、`images`。
+退出码：`0` 合规（可有警告）、`1` 不合规、`2` 用法、文件或依赖错误。JSON 回执给出 `checked`（含 `pages_with_sections`、`body_blocks`、`source_blocks`、`images`）。
 
 Bypage 加的错误码：
 
 | 码 | 什么时候 |
 |---|---|
 | `doc_kind` | 文档头的 `doc` 不是 `by-page` |
+| `page_content_before_section` | 首个 `###` 小节之前出现游离内容 |
+| `page_section_level` | `正文 / 口播 / 制作` 标题不是三级标题（`###`） |
 | `page_section_missing` | 缺少必填的 `正文` 段（`field` 指出是 `正文`） |
 | `page_section_duplicate` | 同一段在一页里出现两次 |
 | `page_section_order` | 已出现分节的顺序不符合 `正文 → 口播 → 制作` |
 | `page_section_unknown` | 出现三段之外的自定义标题块（包括 `### Sources`） |
 | `page_body_empty` | 正文段没有内容 |
-| `page_sources_empty` | 页末没有出处（一条引用都没有） |
+| `page_sources_empty` | 页末没有有效出处（普通制作引用或 callout 不算出处） |
 
-Bypage 加的警告（不阻断）：`page_sources_not_at_end`（页里有引用块但不在页末，它们不算出处）。
+Bypage 加的警告（不阻断）：`page_sources_not_at_end`（页里有引用块但未构成页末有效出处）。
 
-图片问题沿用公共校验器与 `doc-assets/1` 的错误码（`image_missing`、`asset_unregistered`、`asset_hash_mismatch` 等），不另造一套。
+图片问题沿用 `doc-assets/1` 的错误码（`image_missing`、`asset_unregistered`、`asset_hash_mismatch` 等）。
 
-## 8. 工作台与反馈
+## 8. 编辑器协作（Planners-md）
 
 ```bash
-node "<planners-doc-workbench>/scripts/doc-workbench.mjs" "<Project>/.planners/by-page.md" --open
+node "<planners-md>/scripts/planners-md.mjs" open "<Project>/.planners/by-page.md" --open
 ```
 
-工作台按统一块模型读出文档（所有 `H1`–`H6` 标题与正文块均带锚点）、就地编辑、自动保存；只替换被改块的 raw，未编辑块逐字保留。第一次打开会补写缺失锚点并重建图片清单，这是正常落盘，不是内容改动；对外交付可经 `export --clean` 剥离工作台锚点。块级反馈、锁、待核对、会话租约唤醒与本地收件箱的规则见 `planners-doc-workbench/contracts/planners-doc-task.md`；操作口径见 [工作台操作](../references/workbench.md)。
+`planners-md` 直接以实时预览打开纯净 `.md`，不往磁盘写入任何私有注释锚点；支持三路合并与有限版本历史（上限 50 份），所有 Agent 改写通过 `replace` / `flag` 行内建议进入旁路审阅队列，由作者点选采纳后落盘。运行时、任务队列与会话租约规则见 `planners-md/contracts/planners-md.md`。
 
 ## 9. 它不做什么
 

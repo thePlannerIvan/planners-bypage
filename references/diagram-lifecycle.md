@@ -15,7 +15,7 @@
 3. 渲染与对齐检验：
    ```bash
    node "<B>/scripts/render-diagrams.mjs" --manifest "<Project>/.planners/diagram-manifest.json" --assets "<Project>/.planners/by-page.assets.json" --copy "<Project>/.planners/by-page.md"
-   node "<B>/scripts/validate-diagrams.mjs" --manifest "<Project>/.planners/diagram-manifest.json" --assets "<Project>/.planners/by-page.assets.json" --copy "<Project>/.planners/by-page.md" --final --check-render
+   node "<B>/scripts/check.mjs" "<Project>/.planners/by-page.md" --manifest "<Project>/.planners/diagram-manifest.json" --assets "<Project>/.planners/by-page.assets.json" --final --check-render
    ```
-   - `render-diagrams.mjs` 会在字节变化时自动把 `visual_check` 复位为 `pending`。
-   - `validate-diagrams.mjs` 直接用 `planners-doc-workbench/scripts/lib/doc-blocks.mjs` 的 `parseDocument` 读取 `planners-doc/2` 各页块，核对文本子集、哈希、出处 `source_id` 与正文引用是否一致。
+   - `render-diagrams.mjs` 先校验全部输入与 `source_id` 存在性后才写盘，并在字节变化时重置 `visual_check` 且同步 `by-page.assets.json`。
+   - `check.mjs` 通过 `scripts/lib/markdown-outline.mjs` 在单进程内完成结构、图片引用与去注释/解码实体后的文本一致性核对。

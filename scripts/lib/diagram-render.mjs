@@ -15,11 +15,11 @@
  * 理由：渲染是确定性契约，换版本就可能换字节，Hash 门禁和重渲染比对都会失效。
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { moduleScript } from './planners-modules.mjs';
+import { parseMarkdownOutline } from './markdown-outline.mjs';
 
 export const PELE_VERSION = '1.6.0';
 export const DIAGRAM_CONTRACT = 'diagram-manifest/1.0.0';
@@ -220,9 +220,11 @@ export function bakeTheme(svg, { preset = 'paper', font = FONT_STACK, variables 
   return String(svg).replace(/(<svg\b[^>]*>)/, `$1<style>:root{${css}}</style>`);
 }
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-function decode(text) {
-  return String(text).replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (whole, body) => {
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+/** 解码 HTML 命名/数字实体（如 &amp;、&#38;、&#x26;）。 */
+export function decodeHtmlEntities(text) {
+  return String(text ?? '').replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (whole, body) => {
     if (body[0] === '#') {
       const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
       return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
@@ -231,11 +233,20 @@ function decode(text) {
   });
 }
 
+/** 剥离 Mermaid 源码中的 `%%{...}%%` 指令块与 `%%` 行内注释。 */
+export function stripMermaidComments(source) {
+  return String(source ?? '')
+    .replace(/^\s*```[a-zA-Z]*\r?\n/, '')
+    .replace(/\r?\n```\s*$/, '')
+    .replace(/%%\{[\s\S]*?\}%%/g, '')
+    .replace(/(^|[ \t])%%.*$/gm, '$1');
+}
+
 /** 抽出 SVG 里**人眼看得见**的文字（不含 title/desc）。 */
 export function extractTexts(svg) {
   const out = [];
   for (const match of String(svg).matchAll(/<tspan\b[^>]*>([^<]*)<\/tspan>|<text\b[^>]*>([^<]*)<\/text>/g)) {
-    const text = decode(match[1] ?? match[2] ?? '').replace(/\s+/g, ' ').trim();
+    const text = decodeHtmlEntities(match[1] ?? match[2] ?? '').replace(/\s+/g, ' ').trim();
     if (text) out.push(text);
   }
   return [...new Set(out)];
@@ -295,21 +306,20 @@ export function renderDiagram(pele, { source, options = {}, theme = {} }) {
  * Extract 1-based page bodies from either a `planners-doc/2` (`by-page.md`) file
  * or legacy per-page frontmatter markdown.
  */
-export async function parseCopyPages(copyPath) {
-  const raw = readFileSync(copyPath, 'utf8').replace(/\r\n/g, '\n');
-  if (/^---\n(?:[^\n]*\n)*?contract:\s*planners-doc\/2\s*\n/.test(raw.slice(0, 500))) {
-    const { parseDocument } = await import(pathToFileURL(
-      moduleScript('planners-doc-workbench', 'scripts/lib/doc-blocks.mjs'),
-    ));
-    const parsed = parseDocument(raw, { checkImages: false, profile: 'deck' });
+export function parseCopyPages(copyPath) {
+  const raw = readFileSync(copyPath, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  if (/^---\n(?:[^\n]*\n)*?contract:\s*["']?planners-doc\/2["']?\s*(?:#.*)?\n/.test(raw.slice(0, 500))) {
+    const parsed = parseMarkdownOutline(raw, { checkImages: false });
     return parsed.pages.map((page, index) => ({
       page_number: index + 1,
-      body: page.blocks.map(block => block.raw).join('\n'),
+      blocks: page.blocks,
+      body: page.blocks.map((block) => block.raw).join('\n'),
     }));
   }
   return [...raw.matchAll(/(?:^|\n)---\n([\s\S]*?)\n---\n([\s\S]*?)(?=\n---\ncontract_version:|$)/g)]
-    .map(match => ({
+    .map((match) => ({
       page_number: Number(match[1].match(/^page_number:\s*(\d+)\s*$/m)?.[1]),
+      blocks: [{ type: 'paragraph', raw: match[2] }],
       body: match[2],
     }));
 }

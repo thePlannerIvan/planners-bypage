@@ -35,7 +35,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["asset_id", "intent", "syntax", "source", "output", "rendered_sha256"],
+        "required": ["asset_id", "source_id", "intent", "syntax", "source", "output", "rendered_sha256"],
         "properties": {
           "asset_id": { "type": "string", "pattern": "^asset-[a-z0-9][a-z0-9-]{1,63}$" },
           "page_number": { "type": "integer", "minimum": 1 },
@@ -55,6 +55,7 @@
             "properties": {
               "max_width": { "type": "integer", "minimum": 200, "maximum": 4000 },
               "font_size": { "type": "number", "minimum": 8, "maximum": 48 },
+              "padding": { "type": "number", "minimum": 0, "maximum": 120 },
               "wrap": { "type": "integer", "minimum": 0, "maximum": 40 },
               "auto_direction": { "type": "boolean" },
               "frame": {

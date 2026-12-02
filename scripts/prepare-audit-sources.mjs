@@ -1,38 +1,110 @@
 #!/usr/bin/env node
+/**
+ * 批量校验来源元数据并并行抽取 PDF / Office 审计文本底账（audit_companion），
+ * 最后单次调用 `planners-fact-check/scripts/source-index.mjs` 的 `register-batch` 与 `stamp`。
+ *
+ * 用法：node prepare-audit-sources.mjs --source-index <source-index.json> [--source-id <id>] [--force] [--help]
+ */
 import { createHash } from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync,
+  createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync,
+  readdirSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import {
-  basename, dirname, extname, join, relative, resolve,
-} from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { moduleScript } from './lib/planners-modules.mjs';
 
-function argsOf(argv) {
-  const out = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const key = argv[index];
-    if (!key.startsWith('--')) continue;
-    const value = argv[index + 1];
-    if (value && !value.startsWith('--')) {
-      out[key] = value;
-      index += 1;
-    } else out[key] = true;
+const SUPPORTED_EXTENSIONS = new Set(['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.odt', '.rtf']);
+const VALID_PROVENANCES = new Set(['primary', 'secondary', 'press', 'summary']);
+const SAFE_SOURCE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const EXTRACTION_CONCURRENCY = 4;
+
+const HELP_TEXT = `用法：
+  node prepare-audit-sources.mjs --source-index <source-index.json> [--source-id <id>] [--force]
+  node prepare-audit-sources.mjs --help
+
+参数：
+  --source-index <path>   source-index/2.1.0 台账文件路径
+  --source-id <id>        仅处理指定 source_id
+  --force                 强制重新抽取（忽略已有 audit_companion 缓存）
+  -h, --help              显示本帮助信息并退出
+
+退出码：
+  0  完成并成功盖章
+  1  校验、抽取或盖章失败
+  2  参数或文件错误
+`;
+
+function parseCliArgs(argv) {
+  const valueFlags = new Set(['--source-index', '--source-id']);
+  const boolFlags = new Set(['--force', '--help', '-h']);
+  const flags = {};
+  const positionals = [];
+  let afterDoubleDash = false;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (!afterDoubleDash && token === '--') {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (!afterDoubleDash && token.startsWith('-')) {
+      const eq = token.indexOf('=');
+      const name = eq >= 0 ? token.slice(0, eq) : token;
+      if (boolFlags.has(name)) {
+        flags[name] = eq >= 0 ? token.slice(eq + 1) !== 'false' : true;
+        continue;
+      }
+      if (valueFlags.has(name)) {
+        if (eq >= 0) {
+          flags[name] = token.slice(eq + 1);
+        } else {
+          const next = argv[i + 1];
+          if (next === undefined || next.startsWith('--')) return { ok: false, error: `${name} 缺少参数值` };
+          flags[name] = next;
+          i += 1;
+        }
+        continue;
+      }
+      return { ok: false, error: `未知参数：${token}` };
+    }
+    positionals.push(token);
   }
-  return out;
+  return { ok: true, flags, positionals };
 }
 
-function sha256(value) {
-  return createHash('sha256').update(value).digest('hex');
+function sha256Stream(filePath) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const hash = createHash('sha256');
+    const stream = createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('error', rejectPromise);
+    stream.on('end', () => resolvePromise(hash.digest('hex')));
+  });
 }
 
-function run(command, args) {
-  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (result.error?.code === 'ENOENT') throw new Error(`缺少转换工具：${command}`);
-  if (result.status !== 0) throw new Error(`${command} 转换失败：${(result.stderr || result.stdout || '').trim()}`);
-  return result.stdout;
+function runCommandAsync(command, args) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    child.stdout.on('data', (chunk) => stdoutChunks.push(chunk));
+    child.stderr.on('data', (chunk) => stderrChunks.push(chunk));
+    child.on('error', (err) => {
+      if (err?.code === 'ENOENT') rejectPromise(new Error(`缺少转换工具：${command}`));
+      else rejectPromise(err);
+    });
+    child.on('close', (code) => {
+      const stdout = Buffer.concat(stdoutChunks).toString('utf8');
+      const stderr = Buffer.concat(stderrChunks).toString('utf8');
+      if (code !== 0) {
+        rejectPromise(new Error(`${command} 转换失败：${(stderr || stdout || `exit ${code}`).trim()}`));
+        return;
+      }
+      resolvePromise(stdout);
+    });
+  });
 }
 
 function withPageMarkers(text) {
@@ -41,149 +113,260 @@ function withPageMarkers(text) {
   return `${pages.map((page, index) => `=== PAGE ${index + 1} ===\n${page.trimEnd()}`).join('\n\n')}\n`;
 }
 
-function pdfText(source) {
-  const output = withPageMarkers(run('pdftotext', ['-layout', source, '-']));
+async function pdfTextAsync(source) {
+  const output = withPageMarkers(await runCommandAsync('pdftotext', ['-layout', source, '-']));
   if (!output.replace(/=== PAGE \d+ ===/g, '').trim()) {
     throw new Error(`PDF 没有可用文本层：${source}；请先 OCR，并把 OCR 文本登记为 audit_companion`);
   }
   return { text: output, method: 'pdftotext-layout', anchorMarks: '=== PAGE n ===' };
 }
 
-function officeText(source, extension) {
+async function officeTextAsync(source, extension) {
   if (['.docx', '.odt', '.rtf'].includes(extension)) {
     try {
-      const text = run('pandoc', [source, '-t', 'plain']);
-      if (text.trim()) return { text: `=== DOCUMENT ===\n${text.trimEnd()}\n`, method: 'pandoc-plain', anchorMarks: '=== DOCUMENT ===' };
+      const text = await runCommandAsync('pandoc', [source, '-t', 'plain']);
+      if (text.trim()) {
+        return { text: `=== DOCUMENT ===\n${text.trimEnd()}\n`, method: 'pandoc-plain', anchorMarks: '=== DOCUMENT ===' };
+      }
     } catch (error) {
       if (!String(error.message).includes('缺少转换工具')) throw error;
     }
   }
   const temp = mkdtempSync(join(tmpdir(), 'planners-bypage-audit-'));
   try {
-    run('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', temp, source]);
-    const pdf = readdirSync(temp).find(file => extname(file).toLowerCase() === '.pdf');
+    await runCommandAsync('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', temp, source]);
+    const pdf = readdirSync(temp).find((file) => extname(file).toLowerCase() === '.pdf');
     if (!pdf) throw new Error(`LibreOffice 未生成 PDF：${basename(source)}`);
-    const extracted = pdfText(join(temp, pdf));
+    const extracted = await pdfTextAsync(join(temp, pdf));
     return { text: extracted.text, method: 'soffice-pdf+pdftotext-layout', anchorMarks: extracted.anchorMarks };
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
 }
 
-const args = argsOf(process.argv.slice(2));
-if (!args['--source-index']) throw new Error('用法：prepare-audit-sources.mjs --source-index <source-index.json> [--source-id src-id] [--force]');
-const indexPath = resolve(args['--source-index']);
-const indexDir = dirname(indexPath);
-const index = JSON.parse(readFileSync(indexPath, 'utf8'));
-const originalIndex = JSON.stringify(index);
-const sourceRoot = resolve(indexDir, index.source_root || '.');
-const outputDir = resolve(indexDir, 'audit-sources');
-mkdirSync(outputDir, { recursive: true });
-const supported = new Set(['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.odt', '.rtf']);
-const VALID_PROVENANCE = new Set(['primary', 'secondary', 'press', 'summary']);
-const selectedId = args['--source-id'] || null;
-const sourceIndexCli = moduleScript('planners-fact-check', 'scripts/source-index.mjs');
-const runSourceIndex = (cliArgs, { allowFailure = false } = {}) => {
-  const res = spawnSync(process.execPath, [sourceIndexCli, ...cliArgs], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-  if (!allowFailure && res.status !== 0) {
-    throw new Error(`source-index CLI failed (${cliArgs[0]}): ${(res.stderr || res.stdout || '').trim()}`);
+async function mapWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  async function runNext() {
+    while (cursor < items.length) {
+      const idx = cursor;
+      cursor += 1;
+      results[idx] = await worker(items[idx], idx);
+    }
   }
-  return res;
-};
-
-if (selectedId && !(index.sources || []).some(source => source.source_id === selectedId)) {
-  throw new Error(`source-index 中不存在 ${selectedId}`);
+  const workers = Array.from({ length: Math.min(limit, items.length) }, () => runNext());
+  await Promise.all(workers);
+  return results;
 }
 
-const pending = [];
-let processed = 0;
-let reused = 0;
-
-// 先验证全部选中条目并生成派生文本，确认无错后再通过唯一 CLI 写入 source-index.json
-for (const source of index.sources || []) {
-  if (selectedId && source.source_id !== selectedId) continue;
-  // unread 来源尚未读取，必须在读盘与算哈希前跳过，避免耗时读取大文件
-  if (source.coverage?.status === 'unread') continue;
-  if (!VALID_PROVENANCE.has(source.provenance)) {
-    throw new Error(`来源 ${source.source_id} 缺少合法 provenance（必须是 primary | secondary | press | summary，当前为 ${JSON.stringify(source.provenance ?? null)}）—— 拒绝静默设为 primary`);
+function assertSafeSourceId(sourceId, outputDir) {
+  if (typeof sourceId !== 'string' || !SAFE_SOURCE_ID_RE.test(sourceId) || sourceId.includes('..')) {
+    throw new Error(`非法 source_id（拒绝路径穿越或特殊字符）：${JSON.stringify(sourceId ?? null)}`);
   }
-  const originPath = source.origin?.path || '';
-  const fullPath = resolve(sourceRoot, originPath);
-  if (!originPath || !existsSync(fullPath)) throw new Error(`来源文件不存在：${originPath || source.source_id}`);
-  const sourceBytes = readFileSync(fullPath);
-  const sourceHash = sha256(sourceBytes);
-  const hashChanged = source.origin?.sha256 !== sourceHash || source.origin?.bytes !== sourceBytes.length;
-
-  const extension = extname(fullPath).toLowerCase();
-  if (!supported.has(extension)) {
-    if (hashChanged || index.contract_version !== 'source-index/2.1.0') {
-      pending.push({ source, mode: source.audit_layer?.mode || 'source_file', auditLayer: source.audit_layer });
-    }
-    continue;
+  const target = resolve(outputDir, `${sourceId}.txt`);
+  if (!target.startsWith(outputDir + sep)) {
+    throw new Error(`source_id 解析越出输出目录：${sourceId}`);
   }
-  const previousPath = source.audit_layer?.path ? resolve(indexDir, source.audit_layer.path) : null;
-  const reusable = !args['--force'] && previousPath && existsSync(previousPath)
-    && source.audit_layer.derived_from_sha256 === sourceHash
-    && source.audit_layer.sha256 === sha256(readFileSync(previousPath));
-  if (reusable) {
-    reused += 1;
-    if (hashChanged || index.contract_version !== 'source-index/2.1.0') {
-      pending.push({ source, mode: 'audit_companion', auditLayer: source.audit_layer });
-    }
-    continue;
-  }
-  const extracted = extension === '.pdf' ? pdfText(fullPath) : officeText(fullPath, extension);
-  const outputPath = resolve(outputDir, `${source.source_id}.txt`);
-  writeFileSync(outputPath, extracted.text);
-  pending.push({
-    source,
-    mode: 'audit_companion',
-    auditLayer: {
-      mode: 'audit_companion',
-      path: relative(indexDir, outputPath).split('\\').join('/'),
-      derived_from_sha256: sourceHash,
-      method: extracted.method,
-      anchor_marks: extracted.anchorMarks || null,
-    },
-  });
-  processed += 1;
+  return target;
 }
 
-const changed = pending.length > 0 || index.contract_version !== 'source-index/2.1.0';
-for (const { source, mode, auditLayer } of pending) {
+function toBatchItem(source, mode, auditLayer) {
   const cov = source.coverage || {};
-  const regArgs = [
-    'register', indexPath,
-    '--id', source.source_id,
-    '--path', source.origin.path,
-    '--kind', source.kind || 'document',
-    '--role', source.role || '',
-    '--provenance', source.provenance,
-    ...(source.evidence_role ? ['--evidence-role', source.evidence_role] : []),
-    '--mode', mode,
-    ...(mode !== 'source_file' && auditLayer?.path ? ['--audit-path', auditLayer.path] : []),
-    ...(mode !== 'source_file' && auditLayer?.method ? ['--audit-method', auditLayer.method] : []),
-    ...(mode !== 'source_file' && auditLayer?.anchor_marks ? ['--anchor-marks', auditLayer.anchor_marks] : []),
-    ...(mode !== 'source_file' && auditLayer?.snapshot_sha256 ? ['--snapshot-sha256', auditLayer.snapshot_sha256] : []),
-    ...(mode !== 'source_file' && auditLayer?.derived_from_sha256 ? ['--derived-from-sha256', auditLayer.derived_from_sha256] : []),
-    '--coverage', cov.status || 'full',
-    ...(cov.scope ? ['--scope', cov.scope] : []),
-    ...(cov.reason ? ['--reason', cov.reason] : []),
-    ...(cov.impact_if_incomplete ? ['--impact', cov.impact_if_incomplete] : []),
-    ...(cov.counts ? ['--counts', JSON.stringify(cov.counts)] : []),
-    ...(source.analysis_unit !== undefined && source.analysis_unit !== null ? ['--analysis-unit', source.analysis_unit] : []),
-    ...(source.anchors !== undefined ? ['--anchors', JSON.stringify(source.anchors)] : []),
-    ...(source.conflicts !== undefined ? ['--conflicts', JSON.stringify(source.conflicts)] : []),
-    ...(source.notes !== undefined ? ['--notes', source.notes] : []),
-  ];
-  runSourceIndex(regArgs);
+  return {
+    id: source.source_id,
+    path: source.origin.path,
+    kind: source.kind || 'document',
+    role: source.role || '',
+    provenance: source.provenance,
+    ...(source.evidence_role ? { evidence_role: source.evidence_role } : {}),
+    mode,
+    ...(mode !== 'source_file' && auditLayer?.path ? { audit_path: auditLayer.path } : {}),
+    ...(mode !== 'source_file' && auditLayer?.method ? { audit_method: auditLayer.method } : {}),
+    ...(mode !== 'source_file' && auditLayer?.anchor_marks ? { anchor_marks: auditLayer.anchor_marks } : {}),
+    ...(mode !== 'source_file' && auditLayer?.snapshot_sha256 ? { snapshot_sha256: auditLayer.snapshot_sha256 } : {}),
+    ...(mode !== 'source_file' && auditLayer?.derived_from_sha256 ? { derived_from_sha256: auditLayer.derived_from_sha256 } : {}),
+    coverage: cov.status || 'full',
+    ...(cov.scope ? { scope: cov.scope } : {}),
+    ...(cov.reason ? { reason: cov.reason } : {}),
+    ...(cov.impact_if_incomplete ? { impact: cov.impact_if_incomplete } : {}),
+    ...(cov.counts ? { counts: cov.counts } : {}),
+    ...(source.analysis_unit !== undefined && source.analysis_unit !== null ? { analysis_unit: source.analysis_unit } : {}),
+    ...(source.anchors !== undefined ? { anchors: source.anchors } : {}),
+    ...(source.conflicts !== undefined ? { conflicts: source.conflicts } : {}),
+    ...(source.notes !== undefined ? { notes: source.notes } : {}),
+  };
 }
-if (changed) {
-  runSourceIndex(['stamp', indexPath], { allowFailure: true });
+
+function writeAtomic(filePath, content) {
+  mkdirSync(dirname(filePath), { recursive: true });
+  const temp = `${filePath}.tmp-${process.pid}`;
+  writeFileSync(temp, content);
+  renameSync(temp, filePath);
 }
-const refreshed = JSON.parse(readFileSync(indexPath, 'utf8'));
-// 提示：仅 partial / sampled 覆盖必须在 blind_spots 里各自有一条（匹配 validate-source-index.mjs）
-const needsBlindSpots = (refreshed.sources || [])
-  .filter(source => source.coverage && (source.coverage.status === 'partial' || source.coverage.status === 'sampled'))
-  .map(source => source.source_id);
-process.stdout.write(`${JSON.stringify({ valid: true, processed, reused, changed, needs_blind_spots: needsBlindSpots, source_index: indexPath, audit_sources_dir: outputDir })}\n`);
+
+async function main() {
+  const parsedArgs = parseCliArgs(process.argv.slice(2));
+  if (!parsedArgs.ok) {
+    console.error(`${parsedArgs.error}\n用法：node prepare-audit-sources.mjs --source-index <source-index.json> [--source-id <id>] [--force]`);
+    process.exit(2);
+  }
+  const { flags } = parsedArgs;
+  if (flags['--help'] || flags['-h']) {
+    process.stdout.write(HELP_TEXT);
+    process.exit(0);
+  }
+  if (!flags['--source-index']) {
+    console.error('用法：node prepare-audit-sources.mjs --source-index <source-index.json> [--source-id <id>] [--force]');
+    process.exit(2);
+  }
+
+  const indexPath = resolve(flags['--source-index']);
+  if (!existsSync(indexPath) || !statSync(indexPath).isFile()) {
+    console.error(`找不到来源索引文件：${indexPath}`);
+    process.exit(2);
+  }
+
+  const indexDir = dirname(indexPath);
+  const index = JSON.parse(readFileSync(indexPath, 'utf8'));
+  const sourceRoot = resolve(indexDir, index.source_root || '.');
+  const outputDir = resolve(indexDir, 'audit-sources');
+  const selectedId = flags['--source-id'] || null;
+  const force = Boolean(flags['--force']);
+  const sourceIndexCli = moduleScript('planners-fact-check', 'scripts/source-index.mjs');
+
+  if (selectedId && !(index.sources || []).some((source) => source.source_id === selectedId)) {
+    throw new Error(`source-index 中不存在 ${selectedId}`);
+  }
+
+  const pending = [];
+  const extractJobs = [];
+  let reused = 0;
+
+  // Phase 1：全量校验安全标识与元数据、跳过 unread/excluded 与无需重算的不支持格式（零 readFileSync 读大文件）
+  for (const source of index.sources || []) {
+    if (selectedId && source.source_id !== selectedId) continue;
+
+    const outputPath = assertSafeSourceId(source.source_id, outputDir);
+    const covStatus = source.coverage?.status || 'full';
+    if (covStatus === 'unread' || covStatus === 'excluded') continue;
+
+    if (!VALID_PROVENANCES.has(source.provenance)) {
+      throw new Error(
+        `来源 ${source.source_id} 缺少合法 provenance（必须是 primary | secondary | press | summary，当前为 ${JSON.stringify(source.provenance ?? null)}）—— 拒绝静默设为 primary`,
+      );
+    }
+
+    const originPath = source.origin?.path || '';
+    const fullPath = resolve(sourceRoot, originPath);
+    if (!originPath || !existsSync(fullPath) || !statSync(fullPath).isFile()) {
+      throw new Error(`来源文件不存在：${originPath || source.source_id}`);
+    }
+
+    const extension = extname(fullPath).toLowerCase();
+    const fileSize = statSync(fullPath).size;
+    if (!SUPPORTED_EXTENSIONS.has(extension)) {
+      const alreadyCurrent = Boolean(source.origin?.sha256)
+        && source.origin?.bytes === fileSize
+        && index.contract_version === 'source-index/2.1.0';
+      if (alreadyCurrent) continue;
+      const sourceHash = await sha256Stream(fullPath);
+      const hashChanged = source.origin?.sha256 !== sourceHash || source.origin?.bytes !== fileSize;
+      if (hashChanged || index.contract_version !== 'source-index/2.1.0') {
+        pending.push({ source, mode: source.audit_layer?.mode || 'source_file', auditLayer: source.audit_layer });
+      }
+      continue;
+    }
+
+    const sourceHash = await sha256Stream(fullPath);
+    const hashChanged = source.origin?.sha256 !== sourceHash || source.origin?.bytes !== fileSize;
+    const previousPath = source.audit_layer?.path ? resolve(indexDir, source.audit_layer.path) : null;
+    const reusable = !force && previousPath && existsSync(previousPath) && statSync(previousPath).isFile()
+      && source.audit_layer.derived_from_sha256 === sourceHash
+      && source.audit_layer.sha256 === await sha256Stream(previousPath);
+
+    if (reusable) {
+      reused += 1;
+      if (hashChanged || index.contract_version !== 'source-index/2.1.0') {
+        pending.push({ source, mode: 'audit_companion', auditLayer: source.audit_layer });
+      }
+      continue;
+    }
+
+    extractJobs.push({ source, fullPath, extension, sourceHash, outputPath });
+  }
+
+  // Phase 2：并发抽取，全部成功才落盘任何 .txt 文件
+  const extractedItems = await mapWithConcurrency(extractJobs, EXTRACTION_CONCURRENCY, async (job) => {
+    const extracted = job.extension === '.pdf'
+      ? await pdfTextAsync(job.fullPath)
+      : await officeTextAsync(job.fullPath, job.extension);
+    return { ...job, extracted };
+  });
+
+  // Phase 3：一次性写入全部提取文本，并单次调用 register-batch 与 stamp（stamp 失败如实退出）
+  for (const item of extractedItems) {
+    writeAtomic(item.outputPath, item.extracted.text);
+    pending.push({
+      source: item.source,
+      mode: 'audit_companion',
+      auditLayer: {
+        mode: 'audit_companion',
+        path: relative(indexDir, item.outputPath).split('\\').join('/'),
+        derived_from_sha256: item.sourceHash,
+        method: item.extracted.method,
+        anchor_marks: item.extracted.anchorMarks || null,
+      },
+    });
+  }
+
+  const changed = pending.length > 0 || index.contract_version !== 'source-index/2.1.0';
+  if (pending.length > 0) {
+    const batchDir = mkdtempSync(join(tmpdir(), 'planners-bypage-batch-'));
+    const batchFile = join(batchDir, 'batch.json');
+    try {
+      const batchPayload = pending.map(({ source, mode, auditLayer }) => toBatchItem(source, mode, auditLayer));
+      writeFileSync(batchFile, JSON.stringify(batchPayload));
+      const regRes = spawnSync(
+        process.execPath,
+        [sourceIndexCli, 'register-batch', `--batch-file=${batchFile}`, '--', indexPath],
+        { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+      );
+      if (regRes.status !== 0) {
+        throw new Error(`source-index register-batch 失败：${(regRes.stderr || regRes.stdout || '').trim()}`);
+      }
+    } finally {
+      rmSync(batchDir, { recursive: true, force: true });
+    }
+  }
+
+  if (changed) {
+    const stampRes = spawnSync(
+      process.execPath,
+      [sourceIndexCli, 'stamp', '--', indexPath],
+      { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+    );
+    if (stampRes.status !== 0) {
+      throw new Error(`source-index stamp 失败：${(stampRes.stderr || stampRes.stdout || '').trim()}`);
+    }
+  }
+
+  const refreshed = JSON.parse(readFileSync(indexPath, 'utf8'));
+  const needsBlindSpots = (refreshed.sources || [])
+    .filter((source) => source.coverage && (source.coverage.status === 'partial' || source.coverage.status === 'sampled'))
+    .map((source) => source.source_id);
+
+  process.stdout.write(`${JSON.stringify({
+    valid: true,
+    processed: extractedItems.length,
+    reused,
+    changed,
+    needs_blind_spots: needsBlindSpots,
+    source_index: indexPath,
+    audit_sources_dir: outputDir,
+  })}\n`);
+}
+
+main().catch((error) => {
+  console.error(error?.message || String(error));
+  process.exit(1);
+});

@@ -84,8 +84,8 @@ project: diagrams-fixture
   };
 
   const validate = (extra = [], { allowFailure = false, withAssets = true } = {}) => jsonOutput(runNode(
-    join(root, 'scripts/validate-diagrams.mjs'),
-    ['--manifest', manifestPath, ...(withAssets ? ['--assets', assetsPath] : []), '--copy', copyPath, ...extra],
+    join(root, 'scripts/check.mjs'),
+    [copyPath, '--manifest', manifestPath, ...(withAssets ? ['--assets', assetsPath] : []), ...extra],
     { allowFailure },
   ));
   const codes = result => result.errors.map(error => error.code);

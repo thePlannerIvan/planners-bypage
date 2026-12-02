@@ -1,44 +1,192 @@
 #!/usr/bin/env node
 /**
- * Proposal → Bypage 的文档交接：读 `.planners/storyline.md`，生成一份 `by-page.md` 骨架。
+ * Proposal → Bypage 的文档交接：进程内完整校验 `.planners/storyline.md` 后，
+ * 生成纯无锚点 `by-page.md` 骨架。
  *
- * 用法：node import-storyline-doc.mjs --storyline <storyline.md> --output <by-page.md>
- *
- * 它不再经过旧 JSON（page-architecture.json），也不猜上游判断：
- *   · 页身份沿用主线的「章节 + 顺序 + 标题」，1:1 落到同序的 `##` 页；
- *   · 每页的主张原样成为 By-page 正文的开头一段，支撑按列表项带过来；
- *   · 页末的出处区（页末连续的引用）整体带过来，仍是逐条引用（来源随文档交付，不重新编造）。
- *
- * 产物只补三段骨架（`### 正文 / 口播 / 制作`，口播 / 制作留空，作者再写），并先跑公共结构校验，
- * 确认不会产出连 planners-doc/2 都不过的文档。已有逐页稿不覆盖：交接只发生在第一次。
- *
- * 页数变化（拆页 / 合并）是作者显式的写作决定，不由本脚本猜测：
- *   · 拆页：第一页保留主线标题，后续页用「原标题（续）」或「原标题：子题」；
- *   · 合并：保留一个标题，把两页主张都写进正文，并在项目记忆记录对应关系。
- * 页身份不写进正文，重排后按顺序重新数。
+ * 用法：node import-storyline-doc.mjs --storyline <storyline.md> --output <by-page.md> [--help]
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { moduleScript } from './lib/planners-modules.mjs';
+import { parseMarkdownOutline, VERSION } from './lib/markdown-outline.mjs';
 
-function argsOf(argv) {
+const CLAIM_RE = /^主张[：:]/;
+const SECTIONS = ['正文', '口播', '制作'];
+
+const HELP_TEXT = `用法：
+  node import-storyline-doc.mjs --storyline <storyline.md> --output <by-page.md>
+  node import-storyline-doc.mjs --help
+
+参数：
+  --storyline <path>   已通过 Proposal 校验的 storyline.md（planners-doc/2，doc: storyline）
+  --output <path>      输出的 by-page.md 路径（已有时不覆盖）
+  -h, --help           显示本帮助信息并退出
+
+退出码：
+  0  交接成功
+  1  Storyline 校验未通过或输出冲突
+  2  用法或文件错误
+`;
+
+function parseArgs(argv) {
   const out = {};
   for (let index = 0; index < argv.length; index += 1) {
-    const key = argv[index];
-    if (!key?.startsWith('--')) continue;
+    const token = argv[index];
+    if (token === '--help' || token === '-h') {
+      out['--help'] = true;
+      continue;
+    }
+    if (!token?.startsWith('--')) continue;
+    const eq = token.indexOf('=');
+    if (eq >= 0) {
+      out[token.slice(0, eq)] = token.slice(eq + 1);
+      continue;
+    }
     const next = argv[index + 1];
-    if (next === undefined || next.startsWith('--')) out[key] = true;
-    else { out[key] = next; index += 1; }
+    if (next === undefined || next.startsWith('--')) out[token] = true;
+    else {
+      out[token] = next;
+      index += 1;
+    }
   }
   return out;
 }
-const args = argsOf(process.argv.slice(2));
+
+/** 对称序列化 YAML 标量，确保引号、反斜杠、冒号、井号与换行可无损往返解析。 */
+function formatFrontScalar(value) {
+  const str = String(value ?? '');
+  if (str === '' || /[:#"\\'\r\n\t]/.test(str) || str.trim() !== str) {
+    return JSON.stringify(str);
+  }
+  return str;
+}
+
+/** 对剥离「主张：」前缀后形如 Markdown 块级标记的行执行字面转义，防止劈页或触发非法块。 */
+function escapeLiteralClaim(text) {
+  return String(text ?? '')
+    .split(/\r?\n/)
+    .map((line) => {
+      const trimmed = line.trimStart();
+      const indent = line.slice(0, line.length - trimmed.length);
+      if (/^(?:#{1,6}(?:[ \t]|$)|>|[-*+](?:[ \t]|$)|-{2,}[ \t]*$|(?:-+[ \t]*){3,}$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$|=+[ \t]*$|[`~]{3,}|<[a-zA-Z])/.test(trimmed)) {
+        return `${indent}\\${trimmed}`;
+      }
+      if (/^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line)) {
+        return `${indent}\\${trimmed}`;
+      }
+      const ordered = trimmed.match(/^(\d+)([.)])([ \t].*|$)/);
+      if (ordered) {
+        return `${indent}${ordered[1]}\\${ordered[2]}${ordered[3]}`;
+      }
+      return line;
+    })
+    .join('\n');
+}
+
+function validateStorylineInProcess(storylinePath, raw) {
+  const parsed = parseMarkdownOutline(raw, {
+    docDir: dirname(storylinePath),
+    checkImages: true,
+    expectedDoc: 'storyline',
+  });
+  const errors = [...parsed.errors];
+  const warnings = [...parsed.warnings];
+
+  const isStoryline = !parsed.front.doc || parsed.front.doc === 'storyline';
+  const pageLabel = (page) => `章节「${page.chapter?.title ?? '未分章'}」第 ${page.index} 页「${page.title}」`;
+
+  for (const page of (isStoryline ? parsed.pages : [])) {
+    const label = pageLabel(page);
+    const firstSection = page.blocks.findIndex((block) => block.type === 'heading');
+    const body = firstSection === -1 ? page.blocks : page.blocks.slice(0, firstSection);
+    const pageClaims = body.filter((block) => block.type === 'paragraph' && CLAIM_RE.test(block.raw.trimStart()));
+    const pageSupports = body.filter((block) => block.type === 'list');
+    const claim = pageClaims[0] ?? null;
+
+    if (!claim) {
+      errors.push({
+        code: 'page_claim_missing',
+        message: '每页要有一句主张：用一段以「主张：」开头的正文写，放在支撑之前、页内标题块之前',
+        line: page.line,
+        page: label,
+      });
+    } else {
+      const text = claim.raw.trimStart().replace(CLAIM_RE, '').trim();
+      if (!text) {
+        errors.push({ code: 'page_claim_empty', message: '「主张：」后面没有内容', line: claim.startLine, page: label });
+      }
+      if (pageClaims.length > 1) {
+        errors.push({
+          code: 'page_claim_multiple',
+          message: `一页只能有一句主张，这一页出现了 ${pageClaims.length} 处「主张：」`,
+          line: pageClaims[1].startLine,
+          page: label,
+        });
+      }
+      if (pageSupports.some((block) => block.startLine < claim.startLine)) {
+        errors.push({ code: 'page_claim_after_support', message: '主张要写在支撑之前', line: claim.startLine, page: label });
+      }
+    }
+
+    if (pageSupports.length === 0) {
+      errors.push({
+        code: 'page_support_missing',
+        message: '每页至少一条支撑：用列表项说明主张为什么成立',
+        line: page.line,
+        page: label,
+      });
+    }
+  }
+
+  return { parsed, errors, warnings };
+}
+
+function validateGeneratedByPage(output) {
+  const parsed = parseMarkdownOutline(output, { checkImages: false, expectedDoc: 'by-page' });
+  const errors = [...parsed.errors];
+  for (const page of parsed.pages) {
+    const headings = page.blocks.filter((b) => b.type === 'heading');
+    const sectionSet = new Set();
+    for (const h of headings) {
+      const title = (h.text ?? '').trim();
+      if (!SECTIONS.includes(title)) errors.push({ code: 'page_section_unknown', line: h.startLine, message: `非法小节 ${title}` });
+      else if (h.level !== 3) errors.push({ code: 'page_section_level', line: h.startLine, message: `小节 ${title} 必须为 ###` });
+      else sectionSet.add(title);
+    }
+    if (!sectionSet.has('正文')) errors.push({ code: 'page_section_missing', line: page.line, message: '缺少 ### 正文' });
+  }
+  return errors;
+}
+
+function extractPageBody(page) {
+  const firstHeading = page.blocks.findIndex((block) => block.type === 'heading');
+  const body = firstHeading === -1 ? page.blocks : page.blocks.slice(0, firstHeading);
+  const claimBlock = body.find((candidate) => candidate.type === 'paragraph' && CLAIM_RE.test(candidate.raw.trimStart()));
+  const rawClaim = claimBlock ? claimBlock.raw.trimStart().replace(/^主张[：:]\s*/, '').trim() : '';
+  const escapedClaim = escapeLiteralClaim(rawClaim);
+  const bodyBlocks = [];
+  for (const block of body) {
+    if (block.inSources) continue;
+    if (block === claimBlock) {
+      bodyBlocks.push(escapedClaim);
+    } else {
+      bodyBlocks.push(block.raw.trimEnd());
+    }
+  }
+  const supportsCount = body.filter((candidate) => candidate.type === 'list').length;
+  const sources = (page.sources ?? []).map((block) => block.raw.trim()).filter(Boolean);
+  return { rawClaim, bodyBlocks, supportsCount, sources };
+}
+
+const args = parseArgs(process.argv.slice(2));
+if (args['--help']) {
+  process.stdout.write(HELP_TEXT);
+  process.exit(0);
+}
 if (!args['--storyline'] || !args['--output']) {
   console.error('用法：node import-storyline-doc.mjs --storyline <storyline.md> --output <by-page.md>');
   process.exit(2);
 }
+
 const storylinePath = resolve(args['--storyline']);
 const outputPath = resolve(args['--output']);
 if (!existsSync(storylinePath) || !statSync(storylinePath).isFile()) {
@@ -54,131 +202,77 @@ if (existsSync(outputPath)) {
   process.exit(1);
 }
 
-let coreValidator;
-let parseDocument;
-try {
-  coreValidator = moduleScript('planners-doc-workbench', 'scripts/validate-doc.mjs');
-  ({ parseDocument } = await import(pathToFileURL(
-    moduleScript('planners-doc-workbench', 'scripts/lib/doc-blocks.mjs'))));
-} catch (error) {
-  console.error(`无法加载 planners-doc-workbench：${error.message}`);
-  process.exit(2);
-}
-
 const sourceRaw = readFileSync(storylinePath, 'utf8');
-const checked = spawnSync(process.execPath, [coreValidator, storylinePath, '--profile', 'deck'], {
-  encoding: 'utf8', env: process.env, maxBuffer: 16 * 1024 * 1024,
-});
-if (checked.status !== 0) {
-  console.error(`Storyline 先要通过 planners-doc/2 校验：\n${checked.stdout || checked.stderr}`);
+const { parsed, errors } = validateStorylineInProcess(storylinePath, sourceRaw);
+if (errors.length > 0) {
+  console.error(`Storyline 先要通过完整校验：\n${JSON.stringify({ valid: false, errors }, null, 2)}`);
   process.exit(1);
-}
-const parsed = parseDocument(sourceRaw, { checkImages: false, profile: 'deck' });
-if (parsed.front.doc !== 'storyline') {
-  console.error(`这是 ${parsed.front.doc ?? '未知'} 工作稿；交接只接收 doc: storyline 的文档`);
-  process.exit(1);
-}
-
-function claimOf(page) {
-  const firstHeading = page.blocks.findIndex((block) => block.type === 'heading');
-  const body = firstHeading === -1 ? page.blocks : page.blocks.slice(0, firstHeading);
-  const block = body.find((candidate) => candidate.type === 'paragraph'
-    && /^主张[：:]/.test(candidate.raw.trimStart()));
-  return {
-    block,
-    text: block ? block.raw.trimStart().replace(/^主张[：:]\s*/, '').trim() : '',
-    supports: body.filter((candidate) => candidate.type === 'list').map((candidate) => candidate.raw.trim()),
-  };
-}
-// 出处是页末连续的引用（契约第 5 节）：位置就是语义，没有标题块可找。
-function sourcesOf(page) {
-  return (page.sources ?? []).map((block) => block.raw.trim()).filter(Boolean);
 }
 
 const warnings = [];
 const mapping = [];
-const chapters = [];
-let chapter = null;
-for (const page of parsed.pages) {
-  const title = page.chapter?.title ?? '未分章';
-  if (!chapter || chapter !== title) {
-    chapters.push(title);
-    chapter = title;
-  }
-  const { text: claim, supports } = claimOf(page);
-  if (!claim) {
-    console.error(`主线页「${page.title}」没有以「主张：」开头的段落；先回 Proposal 补全主张再交接`);
-    process.exit(1);
-  }
-  const sources = sourcesOf(page);
-  if (sources.length === 0) {
-    warnings.push({ page: page.index, title: page.title, code: 'storyline_sources_missing',
-      message: '主线这一页没有页末出处；逐页稿的出处需要补上再交付' });
-  }
-  mapping.push({
-    by_page: { chapter: title, number: page.index, title: page.title },
-    storyline: { chapter: title, number: page.index, title: page.title, line: page.line },
-    claim,
-    supports: supports.length,
-    sources: sources.length,
-  });
-  page.claim = claim;
-  page.supports = supports;
-  page.sources = sources;
-  page.chapterTitle = title;
-}
-
-// 文档头只接受 key: value；项目名含冒号/引号时用双引号包起来（与旧 frontmatter 写法一致）。
-const frontValue = (value) => (/[:#"']/.test(value) || value.trim() !== value
-  ? JSON.stringify(value)
-  : value);
-// 文档名只在文档头的 project 里：正文第一条结构就是 `#` 章节，不再有文档标题行。
 const lines = [
   '---',
-  'contract: planners-doc/2',
+  `contract: ${VERSION}`,
   'doc: by-page',
-  `project: ${frontValue(parsed.front.project)}`,
+  `project: ${formatFrontScalar(parsed.front.project)}`,
   '---',
   '',
 ];
-let currentChapter = null;
-for (const page of parsed.pages) {
-  if (page.chapterTitle !== currentChapter) {
-    currentChapter = page.chapterTitle;
-    lines.push(`# ${currentChapter}`, '');
+
+for (const chapter of parsed.chapters) {
+  lines.push(`# ${chapter.title}`, '');
+  for (const page of chapter.pages) {
+    const { rawClaim, bodyBlocks, supportsCount, sources } = extractPageBody(page);
+    if (sources.length === 0) {
+      warnings.push({
+        page: page.index,
+        title: page.title,
+        code: 'storyline_sources_missing',
+        message: '主线这一页没有页末出处；逐页稿的出处需要补上再交付',
+      });
+    }
+    mapping.push({
+      by_page: { chapter: chapter.title, chapter_index: chapter.index, number: page.index, title: page.title },
+      storyline: { chapter: chapter.title, chapter_index: chapter.index, number: page.index, title: page.title, line: page.line },
+      claim: rawClaim,
+      supports: supportsCount,
+      sources: sources.length,
+    });
+
+    lines.push(`## ${page.title}`, '', '### 正文', '');
+    for (const blockRaw of bodyBlocks) {
+      if (blockRaw) lines.push(blockRaw, '');
+    }
+    lines.push('### 口播', '', '### 制作', '');
+    for (const source of sources) lines.push(source, '');
   }
-  lines.push(`## ${page.title}`, '', '### 正文', '', page.claim, '');
-  if (page.supports.length) {
-    lines.push(...page.supports, '');
-  }
-  lines.push('### 口播', '', '### 制作', '');
-  // 出处是页末连续的引用：整段留在页最后，条与条之间空一行。
-  for (const source of page.sources) lines.push(source, '');
 }
+
 const output = `${lines.join('\n').trimEnd()}\n`;
+const generatedErrors = validateGeneratedByPage(output);
+if (generatedErrors.length > 0) {
+  console.error(`交接产物结构无效：\n${JSON.stringify({ valid: false, errors: generatedErrors }, null, 2)}`);
+  process.exit(1);
+}
 
 mkdirSync(dirname(outputPath), { recursive: true });
-const candidate = `${outputPath}.candidate`;
-if (existsSync(candidate)) {
-  console.error(`已有待检查的交接产物：${candidate}`);
+const candidate = `${outputPath}.candidate.${process.pid}`;
+try {
+  writeFileSync(candidate, output, { flag: 'wx' });
+  renameSync(candidate, outputPath);
+} catch (error) {
+  rmSync(candidate, { force: true });
+  console.error(`写入逐页稿失败：${error.message}`);
   process.exit(1);
 }
-writeFileSync(candidate, output, { flag: 'wx' });
-const structural = spawnSync(process.execPath, [coreValidator, candidate, '--profile', 'deck'], {
-  encoding: 'utf8', env: process.env, maxBuffer: 16 * 1024 * 1024,
-});
-if (structural.status !== 0) {
-  console.error(`交接产物结构无效，保留待检查文件：${candidate}\n${structural.stdout || structural.stderr}`);
-  process.exit(1);
-}
-renameSync(candidate, outputPath);
 
 console.log(JSON.stringify({
   valid: true,
   input: storylinePath,
   output: outputPath,
   project: parsed.front.project,
-  chapters: chapters.length,
+  chapters: parsed.chapters.length,
   pages: parsed.pages.length,
   claims: mapping.length,
   pages_with_sources: mapping.filter((item) => item.sources > 0).length,

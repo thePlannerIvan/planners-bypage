@@ -13,20 +13,69 @@ assert(skill.includes('planners-method-wiki') && skill.includes('slide-copy'), '
 assert(existsSync(moduleScript('planners-method-wiki', 'scripts/query-wiki.mjs')), 'Wiki 查询入口可解析');
 assert(existsSync(moduleScript('planners-method-wiki', 'scripts/lint-wiki.mjs')), 'Wiki 校验入口可解析');
 assert(skill.includes('.planners/storyline.md') && skill.includes('.planners/by-page.md'), '工作区统一收敛到 .planners/');
-assert(skill.includes('沿用同一') && skill.includes('新项目工作目录'), '两入口必须区分复用与新建');
-assert(skill.includes('按该 Skill 的规则复用') && !skill.includes('子代理复用（调用方）'), '核查代理规则由 Fact Check 拥有');
+assert(skill.includes('阿祖不看 TVC · [demyth.info](https://demyth.info)') && skill.includes('Lawyif@163.com'),
+  'SKILL 必须保留作者来源识别');
+assert(skill.includes('中途重入'), 'SKILL 必须包含中途重入规则');
+
+for (const deleted of [
+  'GOTCHAS.md',
+  'templates/source-index.json',
+  'references/workbench.md',
+  'scripts/lib/planners-modules-install.mjs',
+  'scripts/lib/planners-modules-install.test.mjs',
+  'scripts/validate-fact-audit.mjs',
+  'scripts/validate-bypage-doc.mjs',
+  'scripts/validate-diagrams.mjs',
+]) {
+  assert(!existsSync(join(root, deleted)), `已退役僵尸/冗余文件不得残留：${deleted}`);
+}
+
+for (const needle of [
+  '.planners/storyline.md',
+  '.planners/by-page.md',
+  'import-storyline-doc.mjs',
+  'prepare-audit-sources.mjs',
+  'render-diagrams.mjs',
+  'check.mjs',
+  'validate-fact-audit.mjs --gate',
+  'planners-md.mjs',
+  'surface',
+  'wait',
+  'tasks',
+  'suggest',
+  'planners-md',
+]) {
+  assert(skill.includes(needle), `SKILL 必须指向现行入口：${needle}`);
+}
+
+for (const legacy of [
+  'page_title',
+  'main_message',
+  'Page Content',
+  'asset-manifest',
+  'page-architecture',
+  'references/workbench.md',
+  'validate-bypage-doc.mjs',
+  'validate-diagrams.mjs',
+  'planners-modules-install',
+  'planners-doc-workbench',
+  'doc-workbench.mjs',
+  'export --clean',
+  'GOTCHAS.md',
+  'templates/source-index.json',
+]) {
+  assert(!skill.includes(legacy), `SKILL 不得残留退役/历史内容：${legacy}`);
+}
+
+const checkSource = readFileSync(join(root, 'scripts/check.mjs'), 'utf8');
+assert(!checkSource.includes('spawnSync') && !checkSource.includes('planners-doc-workbench') && !checkSource.includes('planners-md'),
+  'check.mjs 必须单进程内解析且不耦合编辑器底座');
+assert(jsonOutput(runNode(join(root, 'scripts/check.mjs'), [join(root, 'templates/by-page.md')])).valid,
+  'By-page 文档模板必须通过 check.mjs');
 
 const handoff = readFileSync(join(root, 'references/content-handoff.md'), 'utf8');
 assert(handoff.includes('不要求 Proposal') && handoff.includes('恢复原目录'), 'PPT Hell 资料入口无需 Proposal 且须恢复原项目');
 assert(handoff.includes('同一核查员续检') && handoff.includes('同一 Bypage 正式稿'), '返修必须使用同一活动稿件与核查上下文');
-
-for (const needle of ['.planners/storyline.md', '.planners/by-page.md', 'import-storyline-doc.mjs', 'validate-bypage-doc.mjs', 'doc-workbench.mjs', 'doc-surface.mjs', 'doc-wait.mjs', 'export', 'planners-doc-workbench']) {
-  assert(skill.includes(needle), `SKILL 必须指向文档形态入口：${needle}`);
-}
-for (const legacy of ['page_title', 'main_message', 'Page Content', 'asset-manifest', 'page-architecture']) {
-  assert(!skill.includes(legacy), `SKILL 不再描述旧 JSON / 资产清单字段：${legacy}`);
-}
-assert(jsonOutput(runNode(join(root, 'scripts/validate-bypage-doc.mjs'), [join(root, 'templates/by-page.md')])).valid, 'By-page 文档模板必须通过');
 
 const temp = mkdtempSync(join(tmpdir(), 'planners-bypage-structure-'));
 try {
@@ -54,7 +103,6 @@ try {
   const validateSourceIndex = moduleScript('planners-fact-check', 'scripts/validate-source-index.mjs');
   assert(jsonOutput(runNode(validateSourceIndex, [sourceIndex])).valid, 'Source Index 2.1.0 必须通过 planners-fact-check 校验真实文件');
 
-  // references/source-reading.md provenance 枚举必须与契约一致
   const sourceReading = readFileSync(join(root, 'references/source-reading.md'), 'utf8');
   for (const forbidden of ['derived', 'unverified']) {
     assert(!sourceReading.includes(forbidden), `source-reading.md 不应残留过期 provenance 取值：${forbidden}`);
@@ -63,11 +111,10 @@ try {
     assert(sourceReading.includes(allowed), `source-reading.md 必须列出 provenance 取值：${allowed}`);
   }
 
-  // prepare-audit-sources.mjs：拒绝缺省/非法 provenance 静默洗白、先跳过 unread 再读盘算哈希、needs_blind_spots 仅报 partial/sampled
   const prepareScript = join(root, 'scripts/prepare-audit-sources.mjs');
-  const makeAuditSource = (id, pathRel, status, provenance) => ({
+  const makeAuditSource = (id, pathRel, status, provenance, { hash = null, bytes = 0 } = {}) => ({
     source_id: id,
-    origin: { path: pathRel, sha256: null, bytes: 0 },
+    origin: { path: pathRel, sha256: hash, bytes },
     kind: 'document',
     ...(provenance !== undefined ? { provenance } : {}),
     role: '测试材料',
@@ -75,8 +122,8 @@ try {
     coverage: {
       status,
       scope: (status === 'partial' || status === 'sampled') ? '仅第 1 节' : null,
-      reason: (status === 'unread' || status === 'excluded') ? '未读/排除测试' : null,
-      impact_if_incomplete: status === 'unread' ? '未读风险说明' : null,
+      reason: (status === 'unread' || status === 'excluded' || status === 'partial' || status === 'sampled') ? '范围/未读/排除说明' : null,
+      impact_if_incomplete: (status === 'unread' || status === 'partial' || status === 'sampled') ? '边界影响说明' : null,
       counts: null,
     },
     anchors: [],
@@ -84,7 +131,7 @@ try {
     notes: '',
   });
 
-  // 1) 缺省 provenance 与非法 provenance 必须显式报错，且不改写磁盘上的 source-index.json
+  // 1) 缺省/非法 provenance 必须报错且不写盘
   for (const [label, badProv] of [['missing', undefined], ['invalid', 'derived']]) {
     const badIndexPath = join(temp, `bad-${label}-source-index.json`);
     const badRaw = JSON.stringify({
@@ -99,10 +146,11 @@ try {
     assert(readFileSync(badIndexPath, 'utf8') === badRaw, '报错时不得把缺省 provenance 洗白写回磁盘');
   }
 
-  // 2) unread 必须在 existsSync/readFileSync/sha256 前跳过，且 needs_blind_spots 仅包含 partial/sampled
+  // 2) unread/excluded 跳过；partial/sampled 补盲区后成功盖章，needs_blind_spots 仅包含 partial/sampled
   writeFileSync(join(temp, 'source/partial.md'), Buffer.from('# Partial\n'));
   writeFileSync(join(temp, 'source/sampled.md'), Buffer.from('# Sampled\n'));
-  writeFileSync(join(temp, 'source/excluded.md'), Buffer.from('# Excluded\n'));
+  const excludedBytes = Buffer.from('# Excluded\n');
+  writeFileSync(join(temp, 'source/excluded.md'), excludedBytes);
   const mixedIndexPath = join(temp, 'mixed-source-index.json');
   writeFileSync(mixedIndexPath, JSON.stringify({
     contract_version: 'source-index/2.1.0',
@@ -111,14 +159,17 @@ try {
       makeAuditSource('src-full', 'source/research.md', 'full', 'primary'),
       makeAuditSource('src-partial', 'source/partial.md', 'partial', 'secondary'),
       makeAuditSource('src-sampled', 'source/sampled.md', 'sampled', 'press'),
-      makeAuditSource('src-excluded', 'source/excluded.md', 'excluded', 'summary'),
+      makeAuditSource('src-excluded', 'source/excluded.md', 'excluded', 'summary', {
+        hash: createHash('sha256').update(excludedBytes).digest('hex'),
+        bytes: excludedBytes.length,
+      }),
       makeAuditSource('src-unread', 'source/missing-huge-video.mp4', 'unread', undefined),
     ],
     blind_spots: [],
   }, null, 2));
   const prepOut = jsonOutput(runNode(prepareScript, ['--source-index', mixedIndexPath]));
   const updatedMixed = JSON.parse(readFileSync(mixedIndexPath, 'utf8'));
-  const unreadEntry = updatedMixed.sources.find(s => s.source_id === 'src-unread');
+  const unreadEntry = updatedMixed.sources.find((s) => s.source_id === 'src-unread');
   assert(unreadEntry.origin.sha256 === null, 'unread 来源必须在读盘算哈希前跳过，sha256 保持 null');
   assert(!('provenance' in unreadEntry), 'unread 来源不应被补写 provenance');
   assert(JSON.stringify(prepOut.needs_blind_spots) === JSON.stringify(['src-partial', 'src-sampled']),
@@ -126,4 +177,4 @@ try {
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
-pass('结构、source-index/2.1.0 与 planners-doc/2 契约对齐');
+pass('结构、source-index/2.1.0、SKILL 退役清扫与 check.mjs 契约对齐');

@@ -7,10 +7,15 @@ const suites = [
   'diagrams/run.mjs',
   'fact-audit/run.mjs',
   'bypage-doc/run.mjs',
-  '../scripts/lib/planners-modules-install.test.mjs',
+  '../scripts/lib/markdown-outline.test.mjs',
+  '../scripts/lib/planners-modules.test.mjs',
+  '../scripts/check.test.mjs',
+  '../scripts/import-storyline-doc.test.mjs',
+  '../scripts/prepare-audit-sources.test.mjs',
+  '../scripts/render-diagrams.test.mjs',
 ];
 for (const suite of suites) {
-  process.stdout.write('\n=== ' + suite + ' ===\n');
+  process.stdout.write(`\n=== ${suite} ===\n`);
   const target = resolve(import.meta.dirname, suite);
   const result = suite.endsWith('.test.mjs') ? runNode('--test', [target]) : runNode(target);
   process.stdout.write(result.stdout);
