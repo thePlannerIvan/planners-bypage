@@ -6,8 +6,8 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      planners_md_ref:
-        description: 'planners-md 的分支或 commit（默认 main）'
+      planners_note_ref:
+        description: 'planners-note 的分支或 commit（默认 main）'
         required: false
         default: main
       review_core_ref:
@@ -33,9 +33,9 @@ jobs:
           path: 02-skills-library/02-content-assembly/planners-bypage
       - uses: actions/checkout@v4
         with:
-          repository: thePlannerIvan/planners-md
-          ref: ${{ inputs.planners_md_ref || 'main' }}
-          path: 02-skills-library/00-system/planners-md
+          repository: thePlannerIvan/planners-note
+          ref: ${{ inputs.planners_note_ref || 'main' }}
+          path: 02-skills-library/00-system/planners-note
       - uses: actions/checkout@v4
         with:
           repository: thePlannerIvan/planners-review-core

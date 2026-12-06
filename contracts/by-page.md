@@ -1,11 +1,11 @@
 # By-page 工作稿格式
 
-新项目的逐页文案只有一份工作稿：`<Project>/.planners/by-page.md`。它是保持磁盘 100% 纯净无锚点的标准 Markdown 文档（带 `planners-doc/2` 文档头），通过 [`planners-md`](../../00-system/planners-md/contracts/planners-md.md) 打开协作；本文件规定 Bypage 怎么把三段写进去、怎么接住 Storyline、怎么交付来源与核查。
+新项目的逐页文案只有一份工作稿：`<Project>/.planners/by-page.md`。它是保持磁盘 100% 纯净无锚点的标准 Markdown 文档（带 `planners-doc/2` 文档头），通过 [`planners-note`](../../00-system/planners-note/contracts/planners-note.md) 打开协作；本文件规定 Bypage 怎么把三段写进去、怎么接住 Storyline、怎么交付来源与核查。
 
 - 模板：[`templates/by-page.md`](../templates/by-page.md)
 - 真实样例：[`evals/fixtures/labbrand-by-page.md`](../evals/fixtures/labbrand-by-page.md)（朗标笔试案，4 章 4 页，含图、表与页末出处）
 - 校验：`scripts/check.mjs`
-- 编辑器：`planners-md/scripts/planners-md.mjs`（`open` 本地 / `surface` DSH 侧栏）
+- 编辑器：`planners-note/scripts/planners-note.mjs`（`open` 本地 / `surface` DSH 侧栏）
 
 ## 1. 文档头
 
@@ -42,7 +42,7 @@ project: 朗标笔试案
 - 页与页之间不加分隔符：`##` 本身就是边界。
 - 页内分节按 `正文 → 口播 → 制作` 排列，各最多出现一次；`正文` 必填，`口播` 与 `制作` 按模板留空或按需省略。三段之外的自定义标题块不被接受；需要说明的内容归入三段之一，或回上游改主线。
 - 出处不是标题块：它由页末连续的引用构成，位置就是语义。写 `### Sources` 会被拒（`page_section_unknown`），并提示改成页末引用。
-- **保持磁盘纯净**：不手写或插入任何 `<!-- b:… -->` 私有注释锚点；`planners-md` 通过旁路模糊锚定定位批注与建议。
+- **保持磁盘纯净**：不手写或插入任何 `<!-- b:… -->` 私有注释锚点；`planners-note` 通过旁路模糊锚定定位批注与建议。
 
 ## 3. 三段写什么
 
@@ -64,7 +64,7 @@ project: 朗标笔试案
 ## 4. 图
 
 - 图只以文件形式进入文档：`![说明](相对路径)`，位图或 SVG 都行；相对路径相对文档所在目录解析。
-- 文件必须存在，且登记在与文档同名的 `doc-assets/1` 清单（`by-page.md` → `by-page.assets.json`，纯无锚点文档 `anchors` 为 `[]`）。校验走 `scripts/check.mjs` 或 `planners-md/scripts/planners-md.mjs validate-assets`（契约见 `planners-md/contracts/planners-md.md`）。
+- 文件必须存在，且登记在与文档同名的 `doc-assets/1` 清单（`by-page.md` → `by-page.assets.json`，纯无锚点文档 `anchors` 为 `[]`）。校验走 `scripts/check.mjs` 或 `planners-note/scripts/planners-note.mjs validate-assets`（契约见 `planners-note/contracts/planners-note.md`）。
 - 清单是派生索引：由 `render-diagrams.mjs --assets` 同步或手工维护；正文引用决定用哪张图、放在哪。删掉图块条目随之消失；换文件只换字节，正文路径不变。
 - 图块与文字块同等：可编辑、可反馈、可拖动；对图提反馈让模型重画时，正文引用路径不变。
 - 交互式图表不进文档；需要时以链接给出。示意图的文字源与渲染一致性归 `references/diagram-lifecycle.md`。
@@ -131,13 +131,13 @@ Bypage 加的警告（不阻断）：`page_sources_not_at_end`（页里有引用
 
 图片问题沿用 `doc-assets/1` 的错误码（`image_missing`、`asset_unregistered`、`asset_hash_mismatch` 等）。
 
-## 8. 编辑器协作（Planners-md）
+## 8. 编辑器协作（Planners-note）
 
 ```bash
-node "<planners-md>/scripts/planners-md.mjs" open "<Project>/.planners/by-page.md" --open
+node "<planners-note>/scripts/planners-note.mjs" open "<Project>/.planners/by-page.md" --open
 ```
 
-`planners-md` 直接以实时预览打开纯净 `.md`，不往磁盘写入任何私有注释锚点；支持三路合并与有限版本历史（上限 50 份），所有 Agent 改写通过 `replace` / `flag` 行内建议进入旁路审阅队列，由作者点选采纳后落盘。运行时、任务队列与会话租约规则见 `planners-md/contracts/planners-md.md`。
+`planners-note` 直接以实时预览打开纯净 `.md`，不往磁盘写入任何私有注释锚点；支持三路合并与有限版本历史（上限 50 份），所有 Agent 改写通过 `replace` / `flag` 行内建议进入旁路审阅队列，由作者点选采纳后落盘。运行时、任务队列与会话租约规则见 `planners-note/contracts/planners-note.md`。
 
 ## 9. 它不做什么
 

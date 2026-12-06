@@ -27,11 +27,11 @@ test('check.mjs --help is informative and exits 0', () => {
   assert.match(res.stdout, /--text/);
 });
 
-test('check.mjs has zero spawnSync and zero planners-md dependency', () => {
+test('check.mjs has zero spawnSync and zero planners-note dependency', () => {
   const source = readFileSync(CHECK, 'utf8');
   assert.equal(source.includes('spawnSync'), false);
   assert.equal(source.includes('planners-doc-workbench'), false);
-  assert.equal(source.includes('planners-md'), false);
+  assert.equal(source.includes('planners-note'), false);
 });
 
 test('check.mjs enforces heading.level === 3 on 正文/口播/制作', () => {

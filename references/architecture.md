@@ -8,7 +8,7 @@
 | `planners-bypage` | 把 Storyline 或原始资料写成适合编程 PPT 的 `.planners/by-page.md`；后台运行 `prepare-audit-sources.mjs` 补齐底账；协同核查并交接 |
 | `slide-copy` / `planners-method-wiki` | 分别提供幻灯片文案写法与 `## 页面表达结构`（Markdown Wiki）；具体方法由独立 Skill 提供 |
 | `planners-fact-check` | 统一拥有 `source-index/2.1.0` 写入校验接口与独立事实核查 `--gate` 门禁，产出 `.planners/fact-audit.json`（`fact-audit/1.1.0`） |
-| `planners-md` | 独立、协议无关的通用 Markdown 协作编辑器（`planners-md/1` 与 `doc-assets/1` 校验），包含 CodeMirror 6 实时预览前端、旁路模糊锚定、三路合并、50 份版本历史、会话租约唤醒与行内 `replace`/`flag` 建议；经 `review-backend.json` 接入 `planners-review-core` |
+| `planners-note` | 独立、协议无关的通用 Markdown 协作编辑器（`planners-note/1` 与 `doc-assets/1` 校验），包含 CodeMirror 6 实时预览前端、旁路模糊锚定、三路合并、50 份版本历史、会话租约唤醒与行内 `replace`/`flag` 建议；经 `review-backend.json` 接入 `planners-review-core` |
 | `planners-ppt-hell` | 通过 `init_svg_project.py --source "<Project>/.planners/by-page.md"` 直接解析逐页正文、素材与核查结果，制作 SVG 与 PPTX |
 
 ## 架构收敛原则

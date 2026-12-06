@@ -15,11 +15,11 @@ function runImporter(args, env = process.env) {
   return spawnSync(process.execPath, [IMPORTER, ...args], { encoding: 'utf8', env });
 }
 
-test('import-storyline-doc.mjs has zero spawnSync and zero planners-md dependency', () => {
+test('import-storyline-doc.mjs has zero spawnSync and zero planners-note dependency', () => {
   const source = readFileSync(IMPORTER, 'utf8');
   assert.equal(source.includes('spawnSync'), false);
   assert.equal(source.includes('planners-doc-workbench'), false);
-  assert.equal(source.includes('planners-md'), false);
+  assert.equal(source.includes('planners-note'), false);
 });
 
 test('import-storyline-doc.mjs runs full storyline validation in-process first (rejects missing supports)', () => {

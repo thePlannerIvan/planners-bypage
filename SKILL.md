@@ -9,7 +9,7 @@ description: 将已确认的 Storyline 或多源资料展开为适合编程 PPT 
 
 ## 目标与判据（OKR）
 
-- **目标（Objective）**：消化已确认的提案主线或原始多源资料，编写高信息密度、结构清晰且适合编程 PPT 的 `<Project>/.planners/by-page.md`，补全文档审计底账，经独立事实核查与 Planners-md 多轮审阅定稿后，直接交接 `$planners-ppt-hell`。
+- **目标（Objective）**：消化已确认的提案主线或原始多源资料，编写高信息密度、结构清晰且适合编程 PPT 的 `<Project>/.planners/by-page.md`，补全文档审计底账，经独立事实核查与 Planners-note 多轮审阅定稿后，直接交接 `$planners-ppt-hell`。
 - **可观察判据（Key Results）**：
   - `<Project>/.planners/by-page.md`：按 [By-page 契约](contracts/by-page.md) 组织 `#` 章节、`##` 页、必填 `### 正文`（写清口径、单位、时间与限定；`### 口播` 与 `### 制作` 按需留空或省略）及页末 `>` 出处，运行 `check.mjs` 返回 `valid: true`（退出码 `0`）。正文保持纯观众可见表达与页末出处，核查结论单独写入 `.planners/fact-audit.json` 与对话摘要。
   - `<Project>/.planners/source-index.json`：登记全部来源、`provenance`（`primary` / `secondary` / `press` / `summary`，以一手或二手来源定论）与未读盲区，重点文档已提取 `audit_companion` 底账，通过 `planners-fact-check` 校验与盖章。
@@ -18,7 +18,7 @@ description: 将已确认的 Storyline 或多源资料展开为适合编程 PPT 
 
 ## 工具（Tools）
 
-`<B>` 为本 Skill 根目录，`<F>` 为 `planners-fact-check` 根目录，`<W>` 为 `planners-md` 根目录，`<D>` 为 `<Project>/.planners/by-page.md`。具体命令行参数统一以各脚本 `--help` 为准。
+`<B>` 为本 Skill 根目录，`<F>` 为 `planners-fact-check` 根目录，`<W>` 为 `planners-note` 根目录，`<D>` 为 `<Project>/.planners/by-page.md`。具体命令行参数统一以各脚本 `--help` 为准。
 
 | 工具 | 用途与输入 | 调用时机（Seam） | 结果消费 |
 |---|---|---|---|
@@ -27,7 +27,7 @@ description: 将已确认的 Storyline 或多源资料展开为适合编程 PPT 
 | `node "<B>/scripts/render-diagrams.mjs"` | 全量校验 `source_id` 与清单后以 Mermaid 源确定性渲染 SVG 并同步 `by-page.assets.json` | 需要机制流或结构示意图时 | 目检产出 SVG 后登记 `visual_check`，并在 `by-page.md` 引用相对路径 |
 | `node "<B>/scripts/check.mjs" "<D>"` | 单进程统一门禁：校验文档结构、三级小节、页末出处、`doc-assets/1` 清单及可选示意图与源一致性 | 生成或改写 `by-page.md` 后、打开编辑器前、核查及交接前 | 消费 JSON 回执的 `valid` / `errors` / `warnings`（退出码 `0` 方可继续） |
 | `planners-fact-check`（`source-index.mjs`、`validate-source-index.mjs`、`validate-fact-audit.mjs --gate`） | 登记校验来源台账、执行独立事实核查并运行交付门禁 | 直接资料建账、补充来源与交付核查门禁时 | 门禁退出码 `0` 方可交付；遇到 `confirmed` / `no_source` 先修稿续检 |
-| `planners-md`（`node "<W>/scripts/planners-md.mjs"`：`open` + `wait` / `surface` + `review_open` / `tasks` / `suggest`） | 在纯净 `.md` 上挂入实时审阅、监听 `cmdk` 与批注任务、推送内联建议 | `check.mjs` 与独立事实核查通过后 | 先用 `tasks --take` 读取任务与锚点，用 `suggest` 推送 `replace` / `flag` 建议（不直接覆写原文），完成后 `--complete` |
+| `planners-note`（`node "<W>/scripts/planners-note.mjs"`：`open` + `wait` / `surface` + `review_open` / `tasks` / `suggest`） | 在纯净 `.md` 上挂入实时审阅、监听 `cmdk` 与批注任务、推送内联建议 | `check.mjs` 与独立事实核查通过后 | 先用 `tasks --take` 读取任务与锚点，用 `suggest` 推送 `replace` / `flag` 建议（不直接覆写原文），完成后 `--complete` |
 | 协作 Skill（按需调用） | `planners-method-wiki`（检索 `## 页面表达结构`）、`slide-copy`（锤炼页面结构与文案）、`planners-fact-check`（独立核查） | 构思页面表达、撰写文案或核查事实与口径时 | 按需引用方法与规则，核查代理复用规则遵循 `planners-fact-check` |
 
 细节约定见 [职责与接口](references/architecture.md) · [交接与返修](references/content-handoff.md) · [事实核查接缝](references/verification.md) · [示意图渲染](references/diagram-lifecycle.md) · [图片与资产](references/image-lifecycle.md) · [来源阅读](references/source-reading.md)。
@@ -53,8 +53,8 @@ description: 将已确认的 Storyline 或多源资料展开为适合编程 PPT 
 3. **独立事实核查与交付门禁**
    - 调用独立上下文的 `planners-fact-check` 核查员（遵循该 Skill 的代理复用规则）对照 `source-index.json` 核查 `.planners/by-page.md`，产出 `.planners/fact-audit.json`，并在对话中向用户说明核查结论。存在已确认错误或无来源项时先修稿复核，再运行 `validate-fact-audit.mjs --gate`。
    - **完成判据**：`planners-fact-check/scripts/validate-fact-audit.mjs --gate` 退出码为 `0`（仅存已由人工确认边界的 `accepted_with_caveat` 时一致放行）。
-4. **交付 `Planners-md` 实时审阅与返修**
-   - `check.mjs` 与事实核查通过后按宿主环境打开 `planners-md`（DSH 用 `surface` + `review_open`；本地用 `open` + `wait`）。接到 `cmdk`、`notes` 或 `flag_verify` 任务时用 `tasks --take` 读取目标上下文与锚点，调用 `suggest` 推送 `replace` / `flag` 内联建议（保持磁盘 `.md` 纯净，由用户在界面点选采纳后自动保存）并完结任务；修改正文或来源后调用同一核查上下文续检更新 `fact-audit.json` 并复跑 `check.mjs`。
+4. **交付 `Planners-note` 实时审阅与返修**
+   - `check.mjs` 与事实核查通过后按宿主环境打开 `planners-note`（DSH 用 `surface` + `review_open`；本地用 `open` + `wait`）。接到 `cmdk`、`notes` 或 `flag_verify` 任务时用 `tasks --take` 读取目标上下文与锚点，调用 `suggest` 推送 `replace` / `flag` 内联建议（保持磁盘 `.md` 纯净，由用户在界面点选采纳后自动保存）并完结任务；修改正文或来源后调用同一核查上下文续检更新 `fact-audit.json` 并复跑 `check.mjs`。
    - **完成判据**：最新稿件通过 `check.mjs` 与 `validate-fact-audit.mjs --gate`，`tasks` 无 `pending` / `claimed` 任务，且用户明确确认可交付下游（自动保存仅保存编辑态，不代表授权交接）。
 5. **直接交接 `$planners-ppt-hell`**
    - 用户确认 `.planners/by-page.md` 定稿后，将 `<Project>/.planners/` 内的 `by-page.md`、`by-page.assets.json`、`assets/`、`fact-audit.json` 与 `source-index.json` 直接交给 `$planners-ppt-hell`。

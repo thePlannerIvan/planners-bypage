@@ -38,12 +38,12 @@ for (const needle of [
   'render-diagrams.mjs',
   'check.mjs',
   'validate-fact-audit.mjs --gate',
-  'planners-md.mjs',
+  'planners-note.mjs',
   'surface',
   'wait',
   'tasks',
   'suggest',
-  'planners-md',
+  'planners-note',
 ]) {
   assert(skill.includes(needle), `SKILL 必须指向现行入口：${needle}`);
 }
@@ -68,7 +68,7 @@ for (const legacy of [
 }
 
 const checkSource = readFileSync(join(root, 'scripts/check.mjs'), 'utf8');
-assert(!checkSource.includes('spawnSync') && !checkSource.includes('planners-doc-workbench') && !checkSource.includes('planners-md'),
+assert(!checkSource.includes('spawnSync') && !checkSource.includes('planners-doc-workbench') && !checkSource.includes('planners-note'),
   'check.mjs 必须单进程内解析且不耦合编辑器底座');
 assert(jsonOutput(runNode(join(root, 'scripts/check.mjs'), [join(root, 'templates/by-page.md')])).valid,
   'By-page 文档模板必须通过 check.mjs');

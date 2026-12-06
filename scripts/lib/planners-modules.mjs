@@ -80,7 +80,7 @@ export function moduleScript(name, relPath) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv.includes('--check')) {
   let ok = true;
-  for (const name of ['planners-md', 'planners-fact-check', 'planners-review-core', 'planners-method-wiki']) {
+  for (const name of ['planners-note', 'planners-fact-check', 'planners-review-core', 'planners-method-wiki']) {
     try {
       const dir = resolveModule(name);
       console.log(`✓ ${name} → ${dir}`);
