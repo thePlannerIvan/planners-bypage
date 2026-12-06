@@ -2,7 +2,7 @@
   "name": "planners-bypage",
   "version": "2.0.0",
   "private": true,
-  "description": "将 Storyline 或多源资料展开为适合编程 PPT 的逐页正文（by-page.md），执行独立事实核查与实时工作台审阅，直接交接 planners-ppt-hell",
+  "description": "将 Storyline 或多源资料展开为适合编程 PPT 的逐页正文（by-page.md），执行独立事实核查与实时工作台审阅，直接交接 planners-board",
   "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {

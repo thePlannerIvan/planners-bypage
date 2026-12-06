@@ -22,4 +22,4 @@ Bypage 不自建或重复实现核查逻辑；核查规则与独立核查员由 
 ## 交付与正文规范
 
 - `by-page.md` 正文中绝不写入「已核」「待核」等核查角标；结论统一写在 `.planners/fact-audit.json` 与对用户的汇报摘要中。
-- 对外交付给 `$planners-ppt-hell` 时，只使用非阻塞状态（无 `confirmed` / `no_source`）的最新核查回执。
+- 对外交付给 `planners-board` 时，只使用非阻塞状态（无 `confirmed` / `no_source`）的最新核查回执。

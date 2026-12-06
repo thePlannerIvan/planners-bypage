@@ -3,15 +3,24 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { assert, jsonOutput, pass, runNode } from '../lib/assert.mjs';
-import { moduleScript } from '../../scripts/lib/planners-modules.mjs';
+import { moduleScript, resolveModule } from '../../scripts/lib/planners-modules.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const skill = readFileSync(join(root, 'SKILL.md'), 'utf8');
 assert(skill.includes('name: planners-bypage'), 'frontmatter 必须使用 planners-bypage');
-assert(skill.includes('$planners-ppt-hell'), '必须明确交给下游 PPT Skill');
+assert(skill.includes('planners-board'), '必须明确交给下游 PPT Skill');
 assert(skill.includes('planners-method-wiki') && skill.includes('slide-copy'), '方法与文案表达由独立 Skill 提供');
-assert(existsSync(moduleScript('planners-method-wiki', 'scripts/query-wiki.mjs')), 'Wiki 查询入口可解析');
-assert(existsSync(moduleScript('planners-method-wiki', 'scripts/lint-wiki.mjs')), 'Wiki 校验入口可解析');
+let hasMethodWiki = false;
+try {
+  resolveModule('planners-method-wiki');
+  hasMethodWiki = true;
+} catch {
+  // planners-method-wiki 是可选增强，未安装时跳过不阻断
+}
+if (hasMethodWiki) {
+  assert(existsSync(moduleScript('planners-method-wiki', 'scripts/query-wiki.mjs')), 'Wiki 查询入口可解析');
+  assert(existsSync(moduleScript('planners-method-wiki', 'scripts/lint-wiki.mjs')), 'Wiki 校验入口可解析');
+}
 assert(skill.includes('.planners/storyline.md') && skill.includes('.planners/by-page.md'), '工作区统一收敛到 .planners/');
 assert(skill.includes('阿祖不看 TVC · [demyth.info](https://demyth.info)') && skill.includes('Lawyif@163.com'),
   'SKILL 必须保留作者来源识别');
@@ -74,7 +83,7 @@ assert(jsonOutput(runNode(join(root, 'scripts/check.mjs'), [join(root, 'template
   'By-page 文档模板必须通过 check.mjs');
 
 const handoff = readFileSync(join(root, 'references/content-handoff.md'), 'utf8');
-assert(handoff.includes('不要求 Proposal') && handoff.includes('恢复原目录'), 'PPT Hell 资料入口无需 Proposal 且须恢复原项目');
+assert(handoff.includes('不要求 Proposal') && handoff.includes('恢复原目录'), 'planners-board 资料入口无需 Proposal 且须恢复原项目');
 assert(handoff.includes('同一核查员续检') && handoff.includes('同一 Bypage 正式稿'), '返修必须使用同一活动稿件与核查上下文');
 
 const temp = mkdtempSync(join(tmpdir(), 'planners-bypage-structure-'));

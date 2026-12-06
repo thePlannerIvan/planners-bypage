@@ -80,7 +80,7 @@ export function moduleScript(name, relPath) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv.includes('--check')) {
   let ok = true;
-  for (const name of ['planners-note', 'planners-fact-check', 'planners-review-core', 'planners-method-wiki']) {
+  for (const name of ['planners-note', 'planners-fact-check', 'planners-review-core']) {
     try {
       const dir = resolveModule(name);
       console.log(`✓ ${name} → ${dir}`);
@@ -88,6 +88,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       ok = false;
       console.log(`✗ ${name}：${String(error.message).split('\n')[0]}`);
     }
+  }
+  try {
+    const dir = resolveModule('planners-method-wiki');
+    console.log(`✓ planners-method-wiki（可选增强）→ ${dir}`);
+  } catch {
+    console.log('- planners-method-wiki（可选增强，未安装；按需跳过）');
   }
   if (!ok) process.exitCode = 1;
 }

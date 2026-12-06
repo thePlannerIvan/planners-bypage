@@ -9,13 +9,12 @@
  *   ② $PLANNERS_PELE_HOME（含 node_modules/pele 或 pele/ 的目录）
  *   ③ 从项目目录 / cwd 向上找 node_modules/pele（项目自带最省事）
  *   ④ ~/.planners-modules/pele-pkg/node_modules/pele（默认安装根）
- *   ⑤ 都没有 → 自动装到 ④，装完复验；PLANNERS_NO_AUTO_INSTALL=1 时只报不装。
+ *   ⑤ 都没有 → 纯只读解析，不自动安装；报错并给出明确安装命令。
  *
  * 版本**严格钉死**：解析到的版本必须等于 PELE_VERSION，否则报错并给出重装命令。
  * 理由：渲染是确定性契约，换版本就可能换字节，Hash 门禁和重渲染比对都会失效。
  */
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -26,7 +25,7 @@ export const DIAGRAM_CONTRACT = 'diagram-manifest/1.0.0';
 
 /**
  * 烘焙进 SVG 的主题。SVG 走 `<img>` 时是隔离文档，页面 CSS 变量进不去 ——
- * 所以颜色/字体必须在渲染时写成字面值，产物才在审阅页、PPT Hell、浏览器里长得一样。
+ * 所以颜色/字体必须在渲染时写成字面值，产物才在审阅页、planners-board、浏览器里长得一样。
  */
 export const FONT_STACK = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
 
@@ -127,10 +126,6 @@ export function inspectCandidate(dir) {
   return { usable: true, entry, version: pkg.version };
 }
 
-function npm(args, options = {}) {
-  return spawnSync('npm', args, { encoding: 'utf8', ...options });
-}
-
 export function manualInstallCommands() {
   const root = INSTALL_ROOT();
   return {
@@ -140,8 +135,8 @@ export function manualInstallCommands() {
   };
 }
 
-/** 缺依赖时自动装到默认安装根（装完复验版本）。 */
-export function ensurePele({ env = process.env, projectDir = process.cwd(), home = homedir(), log = () => {} } = {}) {
+/** 纯只读解析 pele；缺失或版本不一致时直接报错并提示安装命令。 */
+export function ensurePele({ env = process.env, projectDir = process.cwd(), home = homedir() } = {}) {
   const candidates = peleCandidates({ env, projectDir, home });
   const found = [];
   for (const dir of candidates) {
@@ -155,26 +150,9 @@ export function ensurePele({ env = process.env, projectDir = process.cwd(), home
       + `本 Skill 钉死 pele@${PELE_VERSION}（渲染确定性契约）。重装：\n  ${manualInstallCommands().one}`,
     );
   }
-  if (env.PLANNERS_NO_AUTO_INSTALL === '1') {
-    throw new Error(
-      `找不到 pele（自动安装已关闭）。找过：\n  ${candidates.join('\n  ')}\n装法：\n  ${manualInstallCommands().one}\n  ${manualInstallCommands().alt}`,
-    );
-  }
-  const root = INSTALL_ROOT();
-  log(`缺少渲染依赖 pele@${PELE_VERSION}，装到 ${root}`);
-  mkdirSync(root, { recursive: true });
-  const result = npm(
-    ['install', `pele@${PELE_VERSION}`, '--prefix', root, '--no-audit', '--no-fund', '--no-save',
-      '--cache', join(root, '.npm-cache')],
-    { cwd: root, env: { ...env } },
+  throw new Error(
+    `找不到 pele@${PELE_VERSION}（纯只读解析，不自动安装）。已搜索路径：\n  ${candidates.join('\n  ')}\n装法：\n  ${manualInstallCommands().one}\n  ${manualInstallCommands().alt}`,
   );
-  if (result.status !== 0) {
-    const why = (result.stderr || result.stdout || '').trim().split('\n').slice(-3).join(' / ');
-    throw new Error(`自动安装 pele 失败（${why}）。手动装：\n  ${manualInstallCommands().one}`);
-  }
-  const installed = inspectCandidate(join(root, 'node_modules/pele'));
-  if (!installed.usable) throw new Error(`装完了但复验不过：${installed.reason}。手动装：\n  ${manualInstallCommands().one}`);
-  return { path: join(root, 'node_modules/pele'), entry: installed.entry, version: installed.version, candidates, action: 'installed' };
 }
 
 let cached = null;
