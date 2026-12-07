@@ -40,7 +40,7 @@
           "asset_id": { "type": "string", "pattern": "^asset-[a-z0-9][a-z0-9-]{1,63}$" },
           "page_number": { "type": "integer", "minimum": 1 },
           "intent": { "type": "string", "minLength": 1, "maxLength": 300 },
-          "source_id": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "source_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
           "semantic_class": { "enum": ["content_evidence", "narrative", "reference", "uncertain"] },
           "syntax": { "const": "mermaid" },
           "source": { "type": "string", "minLength": 1, "maxLength": 50000 },

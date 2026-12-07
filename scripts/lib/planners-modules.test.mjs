@@ -1,19 +1,22 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { moduleCandidates, moduleScript, resolveModule } from './planners-modules.mjs';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
+const RESOLVER_PATH = join(HERE, 'planners-modules.mjs');
 
 test('resolveModule caches resolved path in memory and fails fast with 1-line install hint when missing', () => {
   const root = mkdtempSync(join(tmpdir(), 'pm-resolve-'));
   const prevHome = process.env.PLANNERS_MODULES_HOME;
   try {
     const fakeHome = join(root, 'modules');
+    const emptyUserHome = join(root, 'empty-home');
+    mkdirSync(emptyUserHome, { recursive: true });
     const modDir = join(fakeHome, 'custom-test-mod');
     mkdirSync(join(modDir, 'scripts'), { recursive: true });
     writeFileSync(join(modDir, 'SKILL.md'), '# custom\n');
@@ -32,7 +35,7 @@ test('resolveModule caches resolved path in memory and fails fast with 1-line in
     assert.equal(resolve(scriptPath), resolve(join(modDir, 'scripts', 'hello.mjs')));
 
     assert.throws(
-      () => resolveModule('nonexistent-sibling-module'),
+      () => resolveModule('nonexistent-sibling-module', { startDir: join(root, 'a', 'b'), env: { HOME: emptyUserHome } }),
       (err) => {
         const lines = String(err.message).trim().split('\n');
         assert.equal(lines.length, 1, `missing-module error must be 1 line, got: ${err.message}`);
@@ -48,15 +51,54 @@ test('resolveModule caches resolved path in memory and fails fast with 1-line in
   }
 });
 
-test('moduleCandidates puts PLANNERS_MODULES_HOME first and ~/.planners-modules last', () => {
-  const candidates = moduleCandidates('planners-fact-check');
-  assert.ok(candidates.length >= 2);
-  assert.ok(candidates[candidates.length - 1].endsWith(join('.planners-modules', 'planners-fact-check')));
+test('moduleCandidates includes PLANNERS_MODULES_HOME, ~/.planners-modules, and all 4 standard runtime skill roots', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'pm-runtime-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const fakeUserHome = join(root, 'user-home');
+  const candidates = moduleCandidates('planners-fact-check', {
+    startDir: join(root, 'isolated', 'scripts', 'lib'),
+    env: { PLANNERS_MODULES_HOME: join(root, 'custom-home'), HOME: fakeUserHome },
+  });
+  assert.equal(candidates[0], join(root, 'custom-home', 'planners-fact-check'));
+  for (const suffix of [
+    join('.planners-modules', 'planners-fact-check'),
+    join('.agents', 'skills', 'planners-fact-check'),
+    join('.codex', 'skills', 'planners-fact-check'),
+    join('.claude', 'skills', 'planners-fact-check'),
+    join('.gemini', 'config', 'skills', 'planners-fact-check'),
+  ]) {
+    assert.ok(candidates.some((c) => c.endsWith(suffix)), `missing candidate ending with ${suffix}`);
+  }
+
+  // Resolves from ~/.gemini/config/skills fallback when higher-priority dirs are absent
+  const geminiMod = join(fakeUserHome, '.gemini', 'config', 'skills', 'gemini-fallback-mod');
+  mkdirSync(geminiMod, { recursive: true });
+  writeFileSync(join(geminiMod, 'SKILL.md'), '---\nname: gemini-fallback-mod\n---\n');
+  const resolved = resolveModule('gemini-fallback-mod', {
+    startDir: join(root, 'isolated', 'scripts', 'lib'),
+    env: { HOME: fakeUserHome },
+  });
+  assert.equal(resolved, geminiMod);
 });
 
-test('planners-modules.mjs --check prints resolved sibling modules without planners-source-index', () => {
-  const res = spawnSync(process.execPath, [join(HERE, 'planners-modules.mjs'), '--check'], { encoding: 'utf8' });
+test('planners-modules.mjs --help exits 0 and --check works directly and via symlink with zero git clone', (t) => {
+  const help = spawnSync(process.execPath, [RESOLVER_PATH, '--help'], { encoding: 'utf8' });
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /--check/);
+
+  const res = spawnSync(process.execPath, [RESOLVER_PATH, '--check'], { encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr || res.stdout);
   assert.match(res.stdout, /✓ planners-fact-check →/);
   assert.equal(res.stdout.includes('planners-source-index'), false);
+
+  const linkDir = mkdtempSync(join(tmpdir(), 'pm-symlink-'));
+  t.after(() => rmSync(linkDir, { recursive: true, force: true }));
+  const symlinkPath = join(linkDir, 'planners-modules-link.mjs');
+  symlinkSync(RESOLVER_PATH, symlinkPath);
+  const symRes = spawnSync(process.execPath, [symlinkPath, '--check'], { encoding: 'utf8' });
+  assert.equal(symRes.status, 0, symRes.stderr || symRes.stdout);
+  assert.match(symRes.stdout, /✓ planners-fact-check →/, 'symlinked --check must still execute and print resolution');
+
+  const source = readFileSync(RESOLVER_PATH, 'utf8');
+  assert.equal(source.includes('git clone'), false);
 });

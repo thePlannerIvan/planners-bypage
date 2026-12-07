@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * 批量校验来源元数据并并行抽取 PDF / Office 审计文本底账（audit_companion），
- * 最后单次调用 `planners-fact-check/scripts/source-index.mjs` 的 `register-batch` 与 `stamp`。
+ * 保留已验证分析层（verified_analysis），最后单次调用 `planners-fact-check/scripts/fact-check.mjs`
+ * 的 `ledger register-batch` 与 `ledger stamp`。
  *
  * 用法：node prepare-audit-sources.mjs --source-index <source-index.json> [--source-id <id>] [--force] [--help]
  */
@@ -170,11 +171,18 @@ function assertSafeSourceId(sourceId, outputDir) {
   return target;
 }
 
-function toBatchItem(source, mode, auditLayer) {
+function toBatchItem(source, mode, auditLayer, blindSpotBySource = new Map()) {
   const cov = source.coverage || {};
+  const bs = blindSpotBySource.get(source.source_id) || {};
+  const readScope = cov.read_scope ?? cov.scope ?? null;
+  const gapScope = cov.gap_scope ?? bs.gap_scope ?? bs.scope ?? null;
+  const reason = cov.reason || bs.reason || null;
+  const impact = cov.impact_if_incomplete || bs.impact || null;
   return {
     id: source.source_id,
     path: source.origin.path,
+    ...(source.origin?.url ? { url: source.origin.url } : {}),
+    ...(source.acquisition !== undefined ? { acquisition: source.acquisition } : {}),
     kind: source.kind || 'document',
     role: source.role || '',
     provenance: source.provenance,
@@ -185,10 +193,16 @@ function toBatchItem(source, mode, auditLayer) {
     ...(mode !== 'source_file' && auditLayer?.anchor_marks ? { anchor_marks: auditLayer.anchor_marks } : {}),
     ...(mode !== 'source_file' && auditLayer?.snapshot_sha256 ? { snapshot_sha256: auditLayer.snapshot_sha256 } : {}),
     ...(mode !== 'source_file' && auditLayer?.derived_from_sha256 ? { derived_from_sha256: auditLayer.derived_from_sha256 } : {}),
+    ...(mode === 'verified_analysis' && auditLayer?.analysis_artifacts ? { analysis_artifacts: auditLayer.analysis_artifacts } : {}),
+    ...(mode === 'verified_analysis' && auditLayer?.derived_from_sources ? { derived_from_sources: auditLayer.derived_from_sources } : {}),
+    ...(mode === 'verified_analysis' && auditLayer?.upstream_source_index ? { upstream_source_index: auditLayer.upstream_source_index } : {}),
+    ...(mode === 'verified_analysis' && auditLayer?.upstream_provenance ? { upstream_provenance: auditLayer.upstream_provenance } : {}),
+    ...(mode === 'verified_analysis' && auditLayer?.upstream_blind_spots ? { upstream_blind_spots: auditLayer.upstream_blind_spots } : {}),
     coverage: cov.status || 'full',
-    ...(cov.scope ? { scope: cov.scope } : {}),
-    ...(cov.reason ? { reason: cov.reason } : {}),
-    ...(cov.impact_if_incomplete ? { impact: cov.impact_if_incomplete } : {}),
+    ...(readScope ? { read_scope: readScope } : {}),
+    ...(gapScope ? { gap_scope: gapScope } : {}),
+    ...(reason ? { reason } : {}),
+    ...(impact ? { impact } : {}),
     ...(cov.counts ? { counts: cov.counts } : {}),
     ...(source.analysis_unit !== undefined && source.analysis_unit !== null ? { analysis_unit: source.analysis_unit } : {}),
     ...(source.anchors !== undefined ? { anchors: source.anchors } : {}),
@@ -232,7 +246,7 @@ async function main() {
   const outputDir = resolve(indexDir, 'audit-sources');
   const selectedId = flags['--source-id'] || null;
   const force = Boolean(flags['--force']);
-  const sourceIndexCli = moduleScript('planners-fact-check', 'scripts/source-index.mjs');
+  const factCheckCli = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
 
   if (selectedId && !(index.sources || []).some((source) => source.source_id === selectedId)) {
     throw new Error(`source-index 中不存在 ${selectedId}`);
@@ -264,6 +278,14 @@ async function main() {
 
     const extension = extname(fullPath).toLowerCase();
     const fileSize = statSync(fullPath).size;
+    if (source.audit_layer?.mode === 'verified_analysis') {
+      const sourceHash = await sha256Stream(fullPath);
+      const hashChanged = source.origin?.sha256 !== sourceHash || source.origin?.bytes !== fileSize;
+      if (hashChanged || index.contract_version !== 'source-index/2.1.0') {
+        pending.push({ source, mode: 'verified_analysis', auditLayer: source.audit_layer });
+      }
+      continue;
+    }
     if (!SUPPORTED_EXTENSIONS.has(extension)) {
       const alreadyCurrent = Boolean(source.origin?.sha256)
         && source.origin?.bytes === fileSize
@@ -319,20 +341,27 @@ async function main() {
     });
   }
 
+  const blindSpotBySource = new Map();
+  for (const bs of index.blind_spots || []) {
+    if (bs?.source_id && !blindSpotBySource.has(bs.source_id)) {
+      blindSpotBySource.set(bs.source_id, bs);
+    }
+  }
+
   const changed = pending.length > 0 || index.contract_version !== 'source-index/2.1.0';
   if (pending.length > 0) {
     const batchDir = mkdtempSync(join(tmpdir(), 'planners-bypage-batch-'));
     const batchFile = join(batchDir, 'batch.json');
     try {
-      const batchPayload = pending.map(({ source, mode, auditLayer }) => toBatchItem(source, mode, auditLayer));
+      const batchPayload = pending.map(({ source, mode, auditLayer }) => toBatchItem(source, mode, auditLayer, blindSpotBySource));
       writeFileSync(batchFile, JSON.stringify(batchPayload));
       const regRes = spawnSync(
         process.execPath,
-        [sourceIndexCli, 'register-batch', `--batch-file=${batchFile}`, '--', indexPath],
+        [factCheckCli, 'ledger', 'register-batch', `--batch-file=${batchFile}`, '--', indexPath],
         { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
       );
       if (regRes.status !== 0) {
-        throw new Error(`source-index register-batch 失败：${(regRes.stderr || regRes.stdout || '').trim()}`);
+        throw new Error(`fact-check ledger register-batch 失败：${(regRes.stderr || regRes.stdout || '').trim()}`);
       }
     } finally {
       rmSync(batchDir, { recursive: true, force: true });
@@ -342,11 +371,11 @@ async function main() {
   if (changed) {
     const stampRes = spawnSync(
       process.execPath,
-      [sourceIndexCli, 'stamp', '--', indexPath],
+      [factCheckCli, 'ledger', 'stamp', '--', indexPath],
       { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
     );
     if (stampRes.status !== 0) {
-      throw new Error(`source-index stamp 失败：${(stampRes.stderr || stampRes.stdout || '').trim()}`);
+      throw new Error(`fact-check ledger stamp 失败：${(stampRes.stderr || stampRes.stdout || '').trim()}`);
     }
   }
 

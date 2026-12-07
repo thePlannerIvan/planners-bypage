@@ -50,9 +50,10 @@ jobs:
           repository: thePlannerIvan/planners-board
           path: 02-skills-library/03-design-delivery/planners-board
       - uses: actions/checkout@v4
+        continue-on-error: true
         with:
-          repository: thePlannerIvan/planners-method-wiki
-          path: 02-skills-library/02-content-assembly/planners-method-wiki
+          repository: thePlannerIvan/planners-methods
+          path: 02-skills-library/02-content-assembly/planners-methods
       - uses: actions/checkout@v4
         with:
           repository: thePlannerIvan/planners-proposal

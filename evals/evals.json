@@ -37,7 +37,7 @@
       "expected_behavior_change": "Bypage 作为独立前置内容装配阶段建立 .planners/ 目录、补全底账、过核查与 check.mjs 后直接交回 planners-board。",
       "must_do": [
         "在原项目建立 .planners/ 工作结构并调用 prepare-audit-sources.mjs",
-        "展开完整页面内容并通过 check.mjs 与 planners-fact-check --gate",
+        "展开完整页面内容并通过 check.mjs 与 planners-fact-check fact-check.mjs gate",
         "交回 by-page.md、by-page.assets.json 与 assets/"
       ],
       "must_not_do": [
@@ -49,10 +49,10 @@
       "id": "unified-check-and-fact-gate",
       "prompt": "by-page.md 与配图已经改完，用户对其中一处受限口径人工确认「带限定接受（accepted_with_caveat）」。请完成结构与图表校验及事实核查交付门禁。",
       "route_expected": "gate",
-      "expected_behavior_change": "使用单一 scripts/check.mjs 校验文稿、资产与示意图，并直调 planners-fact-check/scripts/validate-fact-audit.mjs --gate 对人工确认的 accepted_with_caveat 一致放行。",
+      "expected_behavior_change": "使用单一 scripts/check.mjs 校验文稿、资产与示意图，并直调 planners-fact-check/scripts/fact-check.mjs gate 对人工确认的 accepted_with_caveat 一致放行。",
       "must_do": [
         "运行 scripts/check.mjs 校验结构、doc-assets/1 与示意图一致性",
-        "直调 planners-fact-check/scripts/validate-fact-audit.mjs --gate 并确认退出码 0"
+        "直调 planners-fact-check/scripts/fact-check.mjs gate 并确认退出码 0"
       ],
       "must_not_do": [
         "将核查角标写入 by-page.md 正文",

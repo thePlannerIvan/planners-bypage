@@ -86,7 +86,7 @@ npx skills add https://github.com/thePlannerIvan/planners-bypage --skill planner
 - `by-page.assets.json` 与 `assets/`：`doc-assets/1` 图资产与 Mermaid 渲染示意图清单
 - `source-index.json` 与 `fact-audit.json`：来源台账（`source-index/2.1.0`）与独立核查报告（`fact-audit/1.1.0`）
 
-*(说明：若环境装有本地可选方法库 `planners-method-wiki`，会在展开阶段按需检索「页面表达结构」；未安装时直接跳过，不阻断流程。)*
+*(说明：若环境装有可选开源方法引擎 [`planners-methods`](https://github.com/thePlannerIvan/planners-methods) 且已绑定知识包，会在展开阶段通过 `scripts/methods.mjs query --optional` 按需检索页面表达结构与误用红线；未安装或未绑定时直接跳过，不阻断流程。)*
 
 ### CLI 校验与工具链
 
@@ -98,13 +98,13 @@ node scripts/lib/planners-modules.mjs --check
 node scripts/import-storyline-doc.mjs "<Project>/.planners/storyline.md"
 
 # 提取重点 PDF/Office 纯文本审阅底账并更新 source-index.json
-node scripts/prepare-audit-sources.mjs "<Project>/.planners/source-index.json"
+node scripts/prepare-audit-sources.mjs --source-index "<Project>/.planners/source-index.json"
 
 # 校验结构、图资产清单与示意图一致性
 node scripts/check.mjs "<Project>/.planners/by-page.md"
 
-# 执行独立事实核查交付门禁
-node "<planners-fact-check>/scripts/validate-fact-audit.mjs" "<Project>/.planners/fact-audit.json" --gate
+# 执行独立事实核查交付门禁（严格 fact-audit/1.1.0）
+node "<planners-fact-check>/scripts/fact-check.mjs" gate "<Project>/.planners/fact-audit.json"
 ```
 
 ### 目录结构
@@ -147,6 +147,7 @@ npm test
 - [Planners Note](https://github.com/thePlannerIvan/planners-note) —— 纯净无锚点 Markdown 协作编辑器
 - [Planners Fact Check](https://github.com/thePlannerIvan/planners-fact-check) —— 来源台账与独立事实核查底座
 - [Slide Copy](https://github.com/thePlannerIvan/slide-copy) —— 商业幻灯片原生标题链与页面文案规范
+- [Planners Methods](https://github.com/thePlannerIvan/planners-methods) —— 开源工作方法 Wiki 引擎与便携知识包（可选增强）
 
 ## English Summary
 

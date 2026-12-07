@@ -99,7 +99,7 @@ node scripts/import-storyline-doc.mjs --storyline "<Project>/.planners/storyline
 ## 6. 来源与核查
 
 - 来源写在页末连续的引用里，是出处区，随文档交付。
-- 核查记录落 `.planners/fact-audit.json`（`fact-audit/1.1.0`，兼容 `1.0.0`，结构归 `planners-fact-check`）。`artifact.sha256` 绑定当前 By-page 文件；`suspects[].location.page` 用整份文档的交付页序。
+- 核查记录落 `.planners/fact-audit.json`（唯一有效版本 `fact-audit/1.1.0`，结构归 `planners-fact-check`）。`artifact.sha256` 以标准原始字节 SHA-256 绑定当前 By-page 文件；`suspects[].location.page` 用整份文档的交付页序。
 - 核查结论在对话里用一段话讲清：哪些可信、哪些可疑、哪些错、怎么改。正文和审查记录都不进工作台的编辑面。
 - 改稿、换图或来源变化后，旧核查失效；先续检，再交付。
 

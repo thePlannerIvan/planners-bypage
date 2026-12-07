@@ -447,3 +447,94 @@ test('check.mjs enforces zero-anchor doc-assets/1 (rejects legacy block anchors 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('check.mjs accepts verified_analysis source_id from source-index/2.1.0 for diagram citations', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'check-verified-analysis-'));
+  try {
+    mkdirSync(join(dir, 'assets'), { recursive: true });
+    const copyPath = join(dir, 'by-page.md');
+    const manifestPath = join(dir, 'diagram-manifest.json');
+    const assetsPath = join(dir, 'by-page.assets.json');
+    const sourceIndexPath = join(dir, 'source-index.json');
+    const svgPath = join(dir, 'assets', 'va-flow.svg');
+
+    const svgBody = '<svg xmlns="http://www.w3.org/2000/svg"><text>复购驱动</text><text>42.7%</text></svg>';
+    writeFileSync(svgPath, svgBody);
+    const svgHash = sha256(svgBody);
+
+    writeFileSync(sourceIndexPath, JSON.stringify({
+      contract_version: 'source-index/2.1.0',
+      source_root: '.',
+      sources: [{
+        source_id: 'va-quanti-repurchase',
+        origin: { path: 'report.md', sha256: 'a'.repeat(64), bytes: 10 },
+        kind: 'document',
+        provenance: 'primary',
+        role: '定量复购分析',
+        audit_layer: {
+          mode: 'verified_analysis',
+          path: 'verified-analysis.json',
+          sha256: 'b'.repeat(64),
+          method: 'planners-quanti-box/v3',
+          analysis_artifacts: [{ path: 'analysis-results.json', sha256: 'c'.repeat(64) }],
+          derived_from_sources: ['src-raw-01'],
+        },
+        coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+      }],
+      blind_spots: [],
+    }));
+
+    writeFileSync(copyPath, [
+      '---',
+      'contract: planners-doc/2',
+      'doc: by-page',
+      'project: 分析层引用',
+      '---',
+      '',
+      '# 一、章',
+      '',
+      '## 页一',
+      '',
+      '### 正文',
+      '',
+      '![复购驱动](assets/va-flow.svg)',
+      '',
+      '> 来源：定量复购分析（va-quanti-repurchase）。',
+    ].join('\n'));
+
+    writeFileSync(assetsPath, JSON.stringify({
+      contract: 'doc-assets/1',
+      doc: 'by-page.md',
+      assets: [{
+        path: 'assets/va-flow.svg',
+        kind: 'svg',
+        sha256: svgHash,
+        bytes: Buffer.byteLength(svgBody),
+        anchors: [],
+        alt: '复购驱动',
+      }],
+    }));
+
+    writeFileSync(manifestPath, JSON.stringify({
+      contract_version: 'diagram-manifest/1.0.0',
+      renderer: { name: 'pele', version: '1.6.0' },
+      theme: { preset: 'paper' },
+      diagrams: [{
+        asset_id: 'asset-va-flow',
+        page_number: 1,
+        source_id: 'va-quanti-repurchase',
+        intent: '引用分析箱结果',
+        syntax: 'mermaid',
+        source: 'flowchart TD\n  A[复购驱动 42.7%]',
+        output: 'assets/va-flow.svg',
+        rendered_sha256: svgHash,
+        visual_check: { status: 'passed', method: 'eye', notes: 'ok' },
+      }],
+    }));
+
+    const res = runCheck([copyPath, '--manifest', manifestPath, '--assets', assetsPath, '--source-index', sourceIndexPath, '--final']);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
