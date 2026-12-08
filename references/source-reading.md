@@ -11,4 +11,4 @@
 2. **补全核查底稿（`audit_companion`）**：
    - 运行 `node "<B>/scripts/prepare-audit-sources.mjs" --source-index "<Project>/.planners/source-index.json"`，为重点 PDF / Office 文档抽取按页或版面保留的纯文本核查底稿（`.planners/audit-sources/<source_id>.txt`），同时原样保留 `verified_analysis` 条目，以便 `planners-fact-check` 逐页回查；
    - 确保每条非 `unread`/`excluded` 来源都标注了 `provenance`（`primary` / `secondary` / `press` / `summary`——`summary` 仅作检索线索、不作结论证据）与诚实的 `coverage`（`full` / `partial` / `sampled` / `excluded` / `unread`）；`partial` 与 `sampled` 须分离填写 `coverage.read_scope` 与 `blind_spots[].gap_scope`；`unread` 与 `excluded` 跳过读盘算哈希且须填写 `reason` 与 `impact_if_incomplete`。
-3. **直调底座校验与盖章**：每次修改或抽取后直接运行 `node "<F>/scripts/fact-check.mjs" ledger validate "<Project>/.planners/source-index.json" --strict-files --stamp`。
+3. **直调底座复验与盖章**：补全 `needs_blind_spots` 或补读未读盲区后，必须重跑 `node "<F>/scripts/fact-check.mjs" ledger validate "<Project>/.planners/source-index.json" --strict-files --stamp` 确认退出码 `0`。

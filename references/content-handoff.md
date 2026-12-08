@@ -23,4 +23,4 @@
 当 `planners-board` 阶段发现文案逻辑、口径或关键数字有问题时：
 - **恢复原目录**：回到**同一 Bypage 正式稿**（`<Project>/.planners/by-page.md`），不得另起一份副本改；
 - 修改正文与来源后，调用**同一核查员续检**（按 `planners-fact-check` 规则传入原上下文与最新 `by-page.md`）更新 `fact-audit.json`；
-- 校验通过并经工作台或用户确认后，重新交给 `planners-board` 同步对应页。
+- 校验通过并经 Planners-note 编辑器或用户确认后，重新交给 `planners-board` 同步对应页。

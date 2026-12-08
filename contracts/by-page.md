@@ -25,7 +25,7 @@ project: 某新消费品牌立项提案
 |---|---|
 | `contract` | 固定 `planners-doc/2` |
 | `doc` | 固定 `by-page`。`storyline` 是上游文档，不套用这里的三段规则 |
-| `project` | 项目名，非空。**它就是文档名**，工作台用它显示「这是哪份稿」 |
+| `project` | 项目名，非空。**它就是文档名**，Planners-note 编辑器用它显示「这是哪份稿」 |
 
 字段写法、闭合、重复与未知字段的处理跟随 `planners-doc/2`；这里不加第二个文档头。正文里不再写文档标题行：文件头之后的第一条结构就是 `#` 章节。
 
@@ -56,7 +56,7 @@ project: 某新消费品牌立项提案
 
 规则：
 
-- **正文不放核查角标。** 事实核查的结论留在 `fact-audit.json` 与对话里，不在正文标「待核」「已核」或脚注记号；工作台要能编辑任何一份纯净文档，角标会把它绑死在某种审阅状态上。
+- **正文不放核查角标。** 事实核查的结论留在 `fact-audit.json` 与对话里，不在正文标「待核」「已核」或脚注记号；Planners-note 编辑器面向任意纯净文档，角标会把它绑死在某种审阅状态上。
 - 一页只说清一个判断。一个上游要点需要多页才能讲清时可以拆页，拆页与合并是作者的显式写作决定（见第 5 节）。
 - 不需要口播或制作时，按模板保留空标题或直接省略该小节都是合法的；若写出，仍须保持精确标题写法且每段最多出现一次。
 - 正文中如果引用了一句话，那一块就是普通引用；它不在页末，因此不算出处。出处只认页末那一串。
@@ -98,7 +98,7 @@ node scripts/import-storyline-doc.mjs --storyline "<Project>/.planners/storyline
 
 - 来源写在页末连续的引用里，是出处区，随文档交付。
 - 事实核查报告（Fact Audit）落 `.planners/fact-audit.json`（唯一有效版本 `fact-audit/1.1.0`，结构归 `planners-fact-check`）。`artifact.sha256` 以标准原始字节 SHA-256 绑定当前 By-page 文件；`suspects[].location.page` 用整份文档的交付页序。
-- 核查结论在对话里用一段话讲清：哪些可信、哪些可疑、哪些错、怎么改。正文和事实核查报告都不进工作台的编辑面。
+- 核查结论在对话里用一段话讲清：哪些可信、哪些可疑、哪些错、怎么改。事实核查报告不进 Planners-note 编辑器界面。
 - 改稿、换图或来源变化后，旧核查失效；先续检，再交付。
 
 ## 7. 校验
@@ -132,7 +132,7 @@ Bypage 加的警告（不阻断）：`page_sources_not_at_end`（页里有引用
 ## 8. 编辑器协作（Planners-note）
 
 ```bash
-node "<planners-note>/scripts/planners-note.mjs" open "<Project>/.planners/by-page.md" --open
+node "<planners-note>/scripts/planners-note.mjs" open "<Project>/.planners/by-page.md" --session <id> --open
 ```
 
 `planners-note` 直接以实时预览打开纯净文档，不往磁盘写入任何私有注释锚点；支持三路合并与版本历史，所有 Agent 改写通过 `replace` / `flag` 行内建议进入旁路审阅队列，由作者点选采纳后落盘。运行时、任务队列与会话租约规则见 [Planners Note](https://github.com/thePlannerIvan/planners-note)。
@@ -142,4 +142,4 @@ node "<planners-note>/scripts/planners-note.mjs" open "<Project>/.planners/by-pa
 - 不评价文案好不好、来源可不可信、页序是否最优；格式通过不能替代内容判断。
 - 不检查表格列宽、段间距和版式——那是 `planners-board` 的事。
 - 不把核查结论写进文档，也不生成核查角标。
-- 不替代工作台保存后的复验：文件被直接改过之后，先跑校验器再重新打开工作台。
+- 不替代编辑器保存后的复验：文件被直接改过之后，先跑校验器再重新打开编辑器。

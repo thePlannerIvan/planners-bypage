@@ -137,12 +137,12 @@ npm test
 ## 品牌边界、开源协议与商业合作
 
 - **许可协议**：以 [AGPL-3.0-only](LICENSE) 发布，可商业使用；修改版或通过网络提供的服务须公开对应源码。
-- **署名边界**：过程文档与工作台保留来源识别，默认不得写入客户最终 PPT；详见 [NOTICE](NOTICE) 与 [TRADEMARK.md](TRADEMARK.md)。
+- **署名边界**：过程文档与审阅界面保留来源识别，默认不得写入客户最终 PPT；详见 [NOTICE](NOTICE) 与 [TRADEMARK.md](TRADEMARK.md)。
 - **商业支持**：企业提案流水线定制、私有部署或闭源授权，请联系 `Lawyif@163.com` 或访问 [demyth.info](https://demyth.info)，详见 [COMMERCIAL.md](COMMERCIAL.md)。
 
 ## 相关项目
 
-- [Planners Proposal](https://github.com/thePlannerIvan/planners-proposal) —— 前置商业提案策略共创与 Storyline 工作台
+- [Planners Proposal](https://github.com/thePlannerIvan/planners-proposal) —— 前置商业提案策略共创与 Storyline 主线
 - [Planners Board](https://github.com/thePlannerIvan/planners-board) —— 承接定稿逐页稿制作 SVG 画布与导出 PPTX
 - [Planners Note](https://github.com/thePlannerIvan/planners-note) —— 纯净无锚点 Markdown 协作编辑器
 - [Planners Fact Check](https://github.com/thePlannerIvan/planners-fact-check) —— 来源台账与独立事实核查底座
