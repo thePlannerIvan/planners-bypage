@@ -41,12 +41,12 @@
 - **适配页面**：方向 > 缩放（同一份源 `TD` 占页 26% 宽、`LR` 占 100% 宽），并加 `options.frame`（如 1280×650）把图钉进页面可用区，`contain/width/height` 三种贴法。审阅链路里**不做**实时重排：正文转义 raw HTML、`<img>` 是隔离文档，要跑 JS 得改共用模组，不划算。
 - **改图即作废目检**：重渲染导致字节变化时，`visual_check` 自动清回 `pending`（`--keep-visual-check` 可显式保留），避免"图换了、看过的是旧图"。
 - **边界**：图是内容阶段的可见化与制作参考，不是终稿版面；上屏由 PPT Hell 决定置入或重绘。
-- **实证**：《mkt 群课程准备》24 页里 10 处 ASCII 图全部转成 SVG（GWTB 链、颠覆三角、截断断崖、聚簇抽样、系统架构等），正文已无代码块示意图，四道门禁全绿。
+- **实证**：一份 24 页商业课程演示稿里 10 处 ASCII 图全部转成 SVG（GWTB 链、颠覆三角、截断断崖、聚簇抽样、系统架构等），正文已无代码块示意图，四道门禁全绿。
 
 ## 2026-09-26 — Storyline 结构面验收（缝）＋ 收件收据按面给下一步
 
 - **Storyline 面上缝兑现**：入口早已在缝上（surface + 模组 Node 宿主 + `--surface-only`），这一轮补的是**验收**：
-  真项目《Adidas vs Nike 世界杯》的真架构（20 页真文本、7 章）机械映射进 `page-architecture/1.0.0`
+  真实商业提案项目架构（20 页真实文本、7 章）机械映射进 `page-architecture/1.0.0`
   （`claim→main_message`、`evidence_needs→source_needs`、`cognitive_job→audience_shift` 原样搬；`page_type` 与素材候选是**推导**，报告里已报备）
   ＋ 真素材（两张真海报）→ 四轮真页面端到端（20 单元 / 20 导航 / 进度条 / **零 console 报错**）→ 收件 → validator `valid: true` → 停干净。
 - **修**：`review-inbox.mjs` 的收据把"下一份该读的文档"写死成逐页面的 `stages/07`，storyline 的提交会被指错
@@ -66,7 +66,7 @@
   `connectWithTimeout(1500)`；连不上就把「本页只读」写进 `#saveStatus` 与 `#message`。
 - **判据**：`evals/review/run.mjs` 加 4 条守卫（渲染在第一个 await 之前 / 握手必须有超时 / 连不上要出声 /
   不许裸用 localStorage）。5/5 套件仍绿；只把 boot 退回旧写法的副本在这一条上红。
-- **证据**：`.scratch/video-idea-seam/tools/plugin_handshake_harness.py`（init：20 页 + 资产走桥；no-init：20 页 + 只读提示）。
+- **证据**：插件握手回归脚本实测（init：20 页 + 资产走桥；no-init：20 页 + 只读提示）。
 
 ## 2026-09-26 — 1.4.0（审阅面上公共缝；修掉"重出审阅页伪造人的决定"）
 
@@ -84,11 +84,11 @@
 
 **起因**：本项目与 `planners-proposal-system` 各带一份同源的事实审计器（1066 / 1013 行），来源索引也有四家四种形态。同一条链上两份实现各自演化，就是缺陷的来源。
 
-- **退役** `scripts/lib/final-fact-audit.mjs`（1066 行）与 `scripts/audit-final-copy.mjs`（509 行）：逐数字建账、逐条独立归属核对、哈希三方互绑，是「无法整段对照」的年代为「保证不漏」付的成本。原件归档到 `02-skills-library/_archive/bypage-fact-audit-retired-2026-09-26/`。
+- **退役** `scripts/lib/final-fact-audit.mjs`（1066 行）与 `scripts/audit-final-copy.mjs`（509 行）：逐数字建账、逐条独立归属核对、哈希三方互绑，是「无法整段对照」的年代为「保证不漏」付的成本。原件已单独归档留存。
 - **改调** `planners-fact-check`（独立 Skill，子代理在干净上下文里跑）：产出 `fact-audit/1.0.0` —— **只有可疑项、默认通过**；有未裁定的疑点不放行；「判为要改」必须改完再交。
 - `scripts/validate-fact-audit.mjs` 变成**接缝**：把公共件的结论翻成 `errors`（硬错误）与 `human_review_required`（判为要改 / 带保留接受的页，带页码）。
 - **来源索引**改用 `planners-source-index` 的 `source-index/2.0.0`：本 Skill 的契约副本已删（不再有第二个真相源），`scripts/validate-source-index.mjs` 变成 19 行薄壳，`scripts/lib/planners-modules.mjs` 是「按名字找兄弟目录」的解析适配器。
-- **证据**：两组自编漂移测试 + 一次真实案例回放 —— 在真实 wiki 概念页里找出一处硬错（−8.4 应为 −7.6）且零误报。判据见 `.scratch/planner-skill-decomposition/research/fact-check-real-replay.md`。
+- **证据**：两组自编漂移测试 + 一次真实案例回放 —— 在真实概念页里找出一处硬错（−8.4 应为 −7.6）且零误报。
 
 ## 1.2.0 — 2026-08-04
 

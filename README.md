@@ -18,11 +18,11 @@
 
 ```text
 已确认的提案主线 或 原始研究资料（PDF / Word / 调研文档）
-  → 1. 提取重点报告底账并标清未读盲区，把主线导入成逐页骨架
+  → 1. 提取重点报告核查底稿并标清未读盲区，把主线导入成逐页骨架
   → 2. 按幻灯片原生文案标准展开每页正文、口播与制作说明，按需渲染结构示意图
   → 3. 交给独立上下文的事实核查员逐页回源核对数字、时间与口径
   → 4. 打开实时编辑器让你用红绿修订与划词批注打磨定稿
-  → 5. 打包正文、图资产与核查底账，直接交接视觉画布工作台制作 PPT
+  → 5. 打包正文、图资产与事实核查报告，直接交接视觉画布工作台制作 PPT
 ```
 
 - **写给“要上屏的页面”，不写流水账**：强制区分屏幕上给人 3 秒扫读的正文、演讲口播与排版制作说明，拒绝提词器式长段落。
@@ -72,7 +72,7 @@ npx skills add https://github.com/thePlannerIvan/planners-bypage --skill planner
 
 ```text
 使用 $planners-bypage 承接当前项目里的提案主线（或参考资料）：
-先提取资料底账、按幻灯片规范写完每页正文并做好独立事实核查，再打开编辑器让我批注定稿，准备交接给 planners-board。
+先提取资料核查底稿、按幻灯片规范写完每页正文并做好独立事实核查，再打开编辑器让我批注定稿，准备交接给 planners-board。
 ```
 
 ---
@@ -84,9 +84,9 @@ npx skills add https://github.com/thePlannerIvan/planners-bypage --skill planner
 
 - `by-page.md`：逐页正文（遵循 [contracts/by-page.md](contracts/by-page.md)，必填 `### 正文` 与页末 `>` 出处，按需含 `### 口播` / `### 制作`）
 - `by-page.assets.json` 与 `assets/`：`doc-assets/1` 图资产与 Mermaid 渲染示意图清单
-- `source-index.json` 与 `fact-audit.json`：来源台账（`source-index/2.1.0`）与独立核查报告（`fact-audit/1.1.0`）
+- `source-index.json` 与 `fact-audit.json`：来源台账（`source-index/2.1.0`）与事实核查报告（`fact-audit/1.1.0`）
 
-*(说明：若环境装有可选开源方法引擎 [`planners-methods`](https://github.com/thePlannerIvan/planners-methods) 且已绑定知识包，会在展开逐页正文前优先通过 `planners-methods/scripts/methods.mjs list --applies-to bypage --optional --text` 通览目录挑出相关页面表达与方法活页直读（必要时辅以 `query` 定向查词）；未安装或未绑定时直接跳过，无硬门禁、不阻断流程。)*
+*(说明：若环境装有可选开源方法引擎 [`planners-methods`](https://github.com/thePlannerIvan/planners-methods) 且已绑定知识包，展开逐页正文前会优先按目录挑读相关页面表达与方法页；未安装或未绑定时直接跳过，不设门禁、不阻断流程。)*
 
 ### CLI 校验与工具链
 
@@ -97,7 +97,7 @@ node scripts/lib/planners-modules.mjs --check
 # 导入 storyline.md 为 by-page.md 骨架
 node scripts/import-storyline-doc.mjs "<Project>/.planners/storyline.md"
 
-# 提取重点 PDF/Office 纯文本审阅底账并更新 source-index.json
+# 提取重点 PDF/Office 核查底稿（audit_companion）并更新 source-index.json
 node scripts/prepare-audit-sources.mjs --source-index "<Project>/.planners/source-index.json"
 
 # 校验结构、图资产清单与示意图一致性

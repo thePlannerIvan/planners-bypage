@@ -7,14 +7,14 @@
    node "<B>/scripts/import-storyline-doc.mjs" --storyline "<Project>/.planners/storyline.md" --output "<Project>/.planners/by-page.md"
    ```
    保留已确认判断与分页关系；拆页、并页在 `project-memory.md` 中留痕。
-2. **直接从资料进入（不要求 Proposal）**：当从 `planners-board` 或用户直接带资料触发时，在原项目目录（若已存在则**恢复原目录**）创建 `<Project>/.planners/`，建账 `source-index.json`（`source-index/2.1.0`）并写 `by-page.md`，无需先补 Proposal 交接物。
+2. **直接从资料进入（不要求 Proposal）**：当从 `planners-board` 或用户直接带资料触发时，在原项目目录（若已存在则**恢复原目录**）创建 `<Project>/.planners/`，建立来源台账 `source-index.json`（`source-index/2.1.0`）并写 `by-page.md`，无需先补 Proposal 交接物。
 
 ## 下游交接：直接交付 `planners-board`
 
-不再经过 `page-architecture.json` 或旧生产导出中间包。交付时保证 `<Project>/.planners/` 内：
+交付时保证 `<Project>/.planners/` 内：
 - `by-page.md`：通过 `check.mjs`（每页含必填 `### 正文`，`### 口播 / 制作` 按模板留空或按需省略，末段有 `>` 出处、无角标占位符）。
 - `by-page.assets.json`（`doc-assets/1`）及引用的本地 `assets/*` 图片/示意图均实际存在、哈希一致。
-- `fact-audit.json`：唯一有效版本 `fact-audit/1.1.0`，以标准原始字节 SHA-256 绑定当前 `by-page.md`（`planners-fact-check/scripts/fact-check.mjs gate` 退出码 `0`，无 `confirmed` 或 `no_source` 阻断项；`accepted_with_caveat` 需由人裁定并附边界理由）。
+- `fact-audit.json`：事实核查报告（唯一有效版本 `fact-audit/1.1.0`），以标准原始字节 SHA-256 绑定当前 `by-page.md`（`planners-fact-check/scripts/fact-check.mjs gate` 退出码 `0`，无 `confirmed` 或 `no_source` 阻断项；`accepted_with_caveat` 需由人裁定并附边界理由）。
 
 `planners-board` 通过 `board.py init --source "<Project>/.planners/by-page.md"` 直接解析分章、页序、三段内容与 `source_assets`。
 

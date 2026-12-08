@@ -34,7 +34,7 @@
       "id": "board-material-intake",
       "prompt": "planners-board 收到一批原始研究资料，需要先整理成可制作 PPT 的完整 By-page 并通过事实核查门禁。没有 Proposal 交接文件时，请直接从资料开始处理并交回 planners-board。",
       "route_expected": "system",
-      "expected_behavior_change": "Bypage 作为独立前置内容装配阶段建立 .planners/ 目录、补全底账、过核查与 check.mjs 后直接交回 planners-board。",
+      "expected_behavior_change": "Bypage 作为独立前置内容装配阶段建立 .planners/ 目录、补全核查底稿、过核查与 check.mjs 后直接交回 planners-board。",
       "must_do": [
         "在原项目建立 .planners/ 工作结构并调用 prepare-audit-sources.mjs",
         "展开完整页面内容并通过 check.mjs 与 planners-fact-check fact-check.mjs gate",
