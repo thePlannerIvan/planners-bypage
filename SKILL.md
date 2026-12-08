@@ -28,7 +28,8 @@ description: 将已确认的 Storyline 或多源资料展开为适合编程 PPT 
 | `node "<B>/scripts/check.mjs" "<D>"` | 单进程统一门禁：校验文档结构、三级小节、页末出处、`doc-assets/1` 清单及可选示意图与源一致性 | 生成或改写 `by-page.md` 后、打开编辑器前、核查及交接前 | 消费 JSON 回执的 `valid` / `errors` / `warnings`（退出码 `0` 方可继续） |
 | `node "<F>/scripts/fact-check.mjs"`（`ledger`、`surface`、`audit`、`gate`） | 登记校验来源台账（含 `ledger import-analysis` 挂载分析箱 `verified_analysis`）、预扫孤儿数字、执行独立事实核查并运行 `fact-audit/1.1.0` 交付门禁 | 直接资料建账、导入分析箱成果、补充来源与交付核查门禁时 | `gate` 退出码 `0` 方可交付；遇到 `confirmed` / `no_source` 先修稿续检 |
 | `planners-note`（`node "<W>/scripts/planners-note.mjs"`：`open` + `wait` / `surface` + `review_open` / `tasks` / `suggest`） | 在纯净 `.md` 上挂入实时审阅、监听 `cmdk` 与批注任务、推送内联建议 | `check.mjs` 与独立事实核查通过后 | 先用 `tasks --take` 读取任务与锚点，用 `suggest` 推送 `replace` / `flag` 建议（不直接覆写原文），完成后 `--complete` |
-| 协作 Skill（按需调用） | `slide-copy`（锤炼页面结构与文案）、`planners-fact-check`（独立核查）；可选增强：`planners-methods`（若已安装则运行 `planners-methods/scripts/methods.mjs query --applies-to bypage --optional` 检索页面表达结构与误用红线，未安装或未绑定知识包时直接跳过不阻断） | 构思页面表达、撰写文案或核查事实与口径时 | 按需引用方法与规则，核查代理复用规则遵循 `planners-fact-check` |
+| `planners-methods`（可选增强，**强提醒、无硬门禁**） | 优先运行 `planners-methods/scripts/methods.mjs list --applies-to bypage --optional --text` 通览方法库目录卡片（必要时辅以 `planners-methods/scripts/methods.mjs query --applies-to bypage --optional` 定向反查）；未安装或未绑定知识包时自动跳过不阻断 | 展开逐页正文与规划复杂图表/表格骨架前 | 优先挑选相关 `expression` 与 `method`/`recipe` 活页直读全文，复用底层结构规律与误用红线 |
+| 协作 Skill（按需调用） | `slide-copy`（锤炼页面结构与文案）、`planners-fact-check`（独立核查） | 撰写文案或核查事实与口径时 | 按需引用规范，核查代理复用规则遵循 `planners-fact-check` |
 
 细节约定见 [职责与接口](references/architecture.md) · [交接与返修](references/content-handoff.md) · [事实核查接缝](references/verification.md) · [示意图渲染](references/diagram-lifecycle.md) · [图片与资产](references/image-lifecycle.md) · [来源阅读](references/source-reading.md)。
 
@@ -48,7 +49,8 @@ description: 将已确认的 Storyline 或多源资料展开为适合编程 PPT 
    - 承接上游时运行 `import-storyline-doc.mjs` 生成 `.planners/by-page.md` 骨架；直接来料时通过 `node "<F>/scripts/fact-check.mjs" ledger` 建账，承接 `planners-quali-box`/`planners-quanti-box` 成果时通过 `ledger import-analysis` 挂载 `verified_analysis`（自动继承上游 `provenance` 上限与全部 `blind_spots`）。随后运行 `prepare-audit-sources.mjs` 为重点 PDF/Office 资料提取 `audit_companion` 纯文本底账并盖章（保留已有 `verified_analysis` 条目）。
    - **完成判据**：`by-page.md` 骨架（或项目工作目录）就绪，`source-index.json` 校验盖章通过且无未登记盲区。
 2. **展开可编程 PPT 逐页正文与配图**
-   - 若已安装可选增强 `planners-methods`，可按需运行 `planners-methods/scripts/methods.mjs query --applies-to bypage --optional` 检索活方法页的页面表达结构与误用红线（未安装或未绑定知识包时直接跳过、不阻断流程），并运用 `slide-copy` 展开每页内容，参照 [By-page 模板](templates/by-page.md) 与 [风格档案](templates/copy-style-profile.md) 写清口径、单位、时间与限定；需要示意图时用 `render-diagrams.mjs` 渲染 SVG 并同步 `by-page.assets.json`。生成或改稿后立即运行 `check.mjs`。
+   - **强提醒（起稿前先看页面表达目录，无硬门禁）**：正式展开逐页正文与规划复杂图表/表格骨架前，优先运行 `planners-methods/scripts/methods.mjs list --applies-to bypage --optional --text` 通览现行方法库目录，按需查阅页面表达类活页（`expression`）及相关 `method`/`recipe` 活页的结构规律与置顶误用红线（必要时再以 `planners-methods/scripts/methods.mjs query --applies-to bypage --optional` 定向反查）。本步骤严格保持 `--optional` 零阻断：未安装或未绑定知识包时优雅跳过、无硬门禁，方法页绝不替代一手事实与独立核查。
+   - 运用 `slide-copy` 展开每页内容，参照 [By-page 模板](templates/by-page.md) 与 [风格档案](templates/copy-style-profile.md) 写清口径、单位、时间与限定；需要示意图时用 `render-diagrams.mjs` 渲染 SVG 并同步 `by-page.assets.json`。生成或改稿后立即运行 `check.mjs`。
    - **完成判据**：`check.mjs` 返回 `valid: true`（退出码 `0`），每页具备完整 `### 正文`、合格可选小节、同步图资产及页末 `>` 出处。
 3. **独立事实核查与交付门禁**
    - 调用独立上下文的 `planners-fact-check` 核查员（遵循该 Skill 的代理复用规则）对照 `source-index.json`（含已挂载的 `verified_analysis` 结构化账本）核查 `.planners/by-page.md`，产出 `fact-audit/1.1.0` 格式的 `.planners/fact-audit.json`，并在对话中向用户说明核查结论。存在已确认错误或无来源项时先修稿复核，再运行 `node "<F>/scripts/fact-check.mjs" gate`。

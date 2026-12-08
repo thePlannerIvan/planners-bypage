@@ -10,6 +10,7 @@ const skill = readFileSync(join(root, 'SKILL.md'), 'utf8');
 assert(skill.includes('name: planners-bypage'), 'frontmatter 必须使用 planners-bypage');
 assert(skill.includes('planners-board'), '必须明确交给下游 PPT Skill');
 assert(skill.includes('planners-methods') && skill.includes('slide-copy'), '方法与文案表达由独立 Skill 提供');
+assert(skill.includes('methods.mjs list --applies-to bypage --optional --text'), 'SKILL 必须强提醒起稿前先拉取方法库目录');
 let hasMethods = false;
 try {
   resolveModule('planners-methods');
@@ -24,15 +25,31 @@ if (hasMethods) {
   const cleanEnv = { ...process.env };
   delete cleanEnv.PLANNERS_METHODS_DIR;
   delete cleanEnv.PLANNERS_METHODS_CONFIG;
+  const uncfgPath = join(tmpdir(), `planners-bypage-unconfigured-${process.pid}.json`);
+
+  const listOptProbe = jsonOutput(runNode(methodsCli, [
+    'list', '--applies-to', 'bypage', '--optional',
+    '--config-path', uncfgPath,
+  ], { env: cleanEnv }));
+  assert(listOptProbe.ok === true && listOptProbe.configured === false && Array.isArray(listOptProbe.items) && listOptProbe.items.length === 0,
+    'planners-methods list --optional 未配置时必须优雅返回空目录');
+
   const optProbe = jsonOutput(runNode(methodsCli, [
     'query', '页面表达', '--applies-to', 'bypage', '--optional',
-    '--config-path', join(tmpdir(), `planners-bypage-unconfigured-${process.pid}.json`),
+    '--config-path', uncfgPath,
   ], { env: cleanEnv }));
   assert(optProbe.ok === true && optProbe.configured === false && Array.isArray(optProbe.results) && optProbe.results.length === 0,
     'planners-methods query --optional 未配置时必须优雅返回空结果集');
 
   const starterBundle = join(methodsRoot, 'examples', 'starter-bundle');
   if (existsSync(starterBundle)) {
+    const listCfgProbe = jsonOutput(runNode(methodsCli, [
+      'list', '--applies-to', 'bypage', '--optional',
+      '--wiki-dir', starterBundle,
+    ], { env: cleanEnv }));
+    assert(listCfgProbe.ok === true && listCfgProbe.configured === true && listCfgProbe.items.length >= 1,
+      '已配置知识包时 list --applies-to bypage --optional 应返回适用目录条目');
+
     const cfgProbe = jsonOutput(runNode(methodsCli, [
       'query', '论证链', '--applies-to', 'bypage', '--optional',
       '--wiki-dir', starterBundle,

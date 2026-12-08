@@ -86,7 +86,7 @@ npx skills add https://github.com/thePlannerIvan/planners-bypage --skill planner
 - `by-page.assets.json` 与 `assets/`：`doc-assets/1` 图资产与 Mermaid 渲染示意图清单
 - `source-index.json` 与 `fact-audit.json`：来源台账（`source-index/2.1.0`）与独立核查报告（`fact-audit/1.1.0`）
 
-*(说明：若环境装有可选开源方法引擎 [`planners-methods`](https://github.com/thePlannerIvan/planners-methods) 且已绑定知识包，会在展开阶段通过 `scripts/methods.mjs query --optional` 按需检索页面表达结构与误用红线；未安装或未绑定时直接跳过，不阻断流程。)*
+*(说明：若环境装有可选开源方法引擎 [`planners-methods`](https://github.com/thePlannerIvan/planners-methods) 且已绑定知识包，会在展开逐页正文前优先通过 `planners-methods/scripts/methods.mjs list --applies-to bypage --optional --text` 通览目录挑出相关页面表达与方法活页直读（必要时辅以 `query` 定向查词）；未安装或未绑定时直接跳过，无硬门禁、不阻断流程。)*
 
 ### CLI 校验与工具链
 
