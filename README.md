@@ -10,6 +10,16 @@
 
 ---
 
+<p align="center">
+  <a href="https://demyth.info/skills/#planners-bypage" title="在 Planner's Desk 展厅查看完整说明与安装">
+    <img src="https://demyth.info/skills/media/planners-bypage-preview-v1.webp" alt="Planners Bypage 产品交互演示：主线展开为逐页上屏稿" width="100%" />
+  </a>
+</p>
+
+<p align="center">
+  <em>主线展开为逐页上屏稿：自动追源防错，直交画布制作 · <a href="https://demyth.info/skills/#planners-bypage">在 Planner's Desk 展厅查看完整说明与安装 ↗</a></em>
+</p>
+
 ## 一句话看懂：它帮你做什么
 
 从“有方向、有资料”到“真正开始做 PPT 页面”，中间隔着最耗神的两步：**把每页写成口径一致、适合上屏的短句与配图说明**，以及**逐页核对数字与来源有没有写偏**。
