@@ -7,7 +7,7 @@
    node "<B>/scripts/import-storyline-doc.mjs" --storyline "<Project>/.planners/storyline.md" --output "<Project>/.planners/by-page.md"
    ```
    保留已确认判断与分页关系；拆页、并页在 `project-memory.md` 中留痕。
-2. **直接从资料进入（不要求 Proposal）**：当从 `planners-board` 或用户直接带资料触发时，在原项目目录（若已存在则**恢复原目录**）创建 `<Project>/.planners/`，建立来源台账 `source-index.json`（`source-index/2.1.0`）并写 `by-page.md`，无需先补 Proposal 交接物。
+2. **直接从资料进入（不要求 Proposal）**：当从 `planners-board` 或用户直接带资料触发时，在原项目目录（若已存在则**恢复原目录**）创建 `<Project>/.planners/`，建立来源台账 `source-index.json`（`source-index/3.0.0`）并写 `by-page.md`，无需先补 Proposal 交接物。
 
 ## 下游交接：直接交付 `planners-board`
 

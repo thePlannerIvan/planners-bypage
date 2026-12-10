@@ -35,8 +35,8 @@ try {
     return res;
   };
   runOrThrow(['ledger', 'init', sourceIndex, '--source-root', 'sources']);
-  runOrThrow(['ledger', 'register', sourceIndex, '--id', 'src-survey', '--path', 'survey.md', '--kind', 'document', '--role', '一手调研', '--provenance', 'primary']);
-  runOrThrow(['ledger', 'register', sourceIndex, '--id', 'src-digest', '--path', 'digest.md', '--kind', 'document', '--role', '二手摘要', '--provenance', 'summary', '--stamp']);
+  runOrThrow(['ledger', 'register', sourceIndex, '--id', 'src-survey', '--path', 'survey.md', '--kind', 'document', '--role', '原始调研', '--provenance', 'source']);
+  runOrThrow(['ledger', 'register', sourceIndex, '--id', 'src-digest', '--path', 'digest.md', '--kind', 'document', '--role', '无原件摘要', '--provenance', 'unverified_summary', '--stamp']);
   const srcIdxDoc = JSON.parse(readFileSync(sourceIndex, 'utf8'));
 
   const copy = join(temp, 'by-page.md');
@@ -158,11 +158,11 @@ try {
     console.log('  ✓ accepted_with_caveat (human) → 公共 gate 一致放行');
   }
 
-  // ⑤ summary 引用、no_source 与漏交待孤儿数字均被公共 gate 阻断
+  // ⑤ unverified_summary 引用、no_source 与漏交待孤儿数字均被公共 gate 阻断
   {
     const badSum = gateRun(auditWith([suspect({ evidence: { source_id: 'src-digest', anchor: { kind: 'line', value: '1' } } })]));
     assert(!badSum.valid && badSum.errors.some((e) => e.code === 'summary_cited_as_evidence'),
-      `引用 summary 作证据必须被拦：${JSON.stringify(badSum.errors)}`);
+      `引用 unverified_summary 作证据必须被拦：${JSON.stringify(badSum.errors)}`);
 
     const badNoSrc = gateRun(auditWith([suspect({ verdict: 'no_source', note: '无来源' })]));
     assert(!badNoSrc.valid && badNoSrc.errors.some((e) => e.code === 'no_source_unresolved'),
@@ -186,7 +186,7 @@ try {
     const orphanRes = gateRun(orphanAudit);
     assert(!orphanRes.valid && orphanRes.errors.some((e) => e.code === 'unmatched_number_unaccounted'),
       `漏交待孤儿数字 9999 必须被公共 gate 阻断：${JSON.stringify(orphanRes.errors)}`);
-    console.log('  ✓ 1.1.0 护栏：summary 引用、no_source 与漏交待孤儿数字均阻断');
+    console.log('  ✓ 1.1.0 护栏：unverified_summary 引用、no_source 与漏交待孤儿数字均阻断');
   }
 
   // ⑥ 统一标准原始字节 SHA-256 口径：任何磁盘字节变动（包括插入历史注释锚点或改字）立刻触发 artifact_changed
@@ -218,7 +218,7 @@ try {
       '--path', 'orders.csv',
       '--kind', 'workbook',
       '--role', '原始订单表',
-      '--provenance', 'primary',
+      '--provenance', 'source',
       '--coverage', 'sampled',
       '--read-scope', 'Q1-Q3 线上订单',
       '--gap-scope', 'Q4 线下门店订单缺失',
@@ -246,6 +246,9 @@ try {
     runOrThrow(['ledger', 'init', vaSourceIdx, '--source-root', '.']);
     runOrThrow(['ledger', 'import-analysis', vaSourceIdx, '--from-analysis', analysisDir, '--stamp', '--strict-files']);
     const vaIdxDoc = JSON.parse(readFileSync(vaSourceIdx, 'utf8'));
+    assert(vaIdxDoc.contract_version === 'source-index/3.0.0', '导入后的来源台账应为 source-index/3.0.0');
+    assert(vaIdxDoc.sources.find((s) => s.source_id === 'va-quanti-retention')?.provenance === 'verified_derived',
+      '导入的 verified_analysis 血统等级必须为 verified_derived');
 
     const vaCopy = join(vaProjectDir, 'by-page.md');
     writeFileSync(vaCopy, [

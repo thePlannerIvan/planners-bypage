@@ -94,7 +94,7 @@ npx skills add https://github.com/thePlannerIvan/planners-bypage --skill planner
 
 - `by-page.md`：逐页正文（遵循 [contracts/by-page.md](contracts/by-page.md)，必填 `### 正文` 与页末 `>` 出处，按需含 `### 口播` / `### 制作`）
 - `by-page.assets.json` 与 `assets/`：`doc-assets/1` 图资产与 Mermaid 渲染示意图清单
-- `source-index.json` 与 `fact-audit.json`：来源台账（`source-index/2.1.0`）与事实核查报告（`fact-audit/1.1.0`）
+- `source-index.json` 与 `fact-audit.json`：来源台账（`source-index/3.0.0`，只读兼容 `2.1.0`）与事实核查报告（`fact-audit/1.1.0`）
 
 *(说明：若环境装有可选开源方法引擎 [`planners-methods`](https://github.com/thePlannerIvan/planners-methods) 且已绑定知识包，展开逐页正文前会优先按目录挑读相关页面表达与方法页；未安装或未绑定时直接跳过，不设门禁、不阻断流程。)*
 

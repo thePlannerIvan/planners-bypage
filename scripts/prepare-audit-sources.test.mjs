@@ -38,13 +38,13 @@ test('prepare-audit-sources.mjs rejects unsafe source_id (traversal, colon, slas
     for (const badId of ['../evil', 'src:colon', 'nested/slash', '-leading-dash']) {
       const indexPath = join(dir, 'source-index.json');
       writeFileSync(indexPath, JSON.stringify({
-        contract_version: 'source-index/2.1.0',
+        contract_version: 'source-index/3.0.0',
         source_root: 'sources',
         sources: [{
           source_id: badId,
           origin: { path: 'a.md', sha256: null, bytes: 0 },
           kind: 'document',
-          provenance: 'primary',
+          provenance: 'source',
           role: '非法标识',
           audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
           coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
@@ -72,14 +72,14 @@ test('prepare-audit-sources.mjs validates all metadata before writing any files 
     // 1) source 2 missing provenance -> fail before modifying index or creating audit-sources
     const badMetaIndex = join(dir, 'bad-meta.json');
     const badMetaRaw = JSON.stringify({
-      contract_version: 'source-index/2.1.0',
+      contract_version: 'source-index/3.0.0',
       source_root: 'sources',
       sources: [
         {
           source_id: 'src-ok',
           origin: { path: 'ok.md', sha256: null, bytes: 0 },
           kind: 'document',
-          provenance: 'primary',
+          provenance: 'source',
           role: '正常',
           audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
           coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
@@ -100,16 +100,39 @@ test('prepare-audit-sources.mjs validates all metadata before writing any files 
     assert.notEqual(badRes.status, 0);
     assert.equal(readFileSync(badMetaIndex, 'utf8'), badMetaRaw);
 
+    // 1b) 3.0.0 ledger with legacy 2.1.0 enum or non-verified_analysis verified_derived -> fail before touching disk
+    for (const badProv of ['primary', 'secondary', 'press', 'summary', 'verified_derived', 'derived']) {
+      const badEnumIndex = join(dir, `bad-enum-${badProv}.json`);
+      const badEnumRaw = JSON.stringify({
+        contract_version: 'source-index/3.0.0',
+        source_root: 'sources',
+        sources: [{
+          source_id: 'src-bad-enum',
+          origin: { path: 'ok.md', sha256: null, bytes: 0 },
+          kind: 'document',
+          provenance: badProv,
+          role: '非法枚举',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        }],
+        blind_spots: [],
+      }, null, 2);
+      writeFileSync(badEnumIndex, badEnumRaw);
+      const badEnumRes = runPrepare(['--source-index', badEnumIndex]);
+      assert.notEqual(badEnumRes.status, 0, `3.0.0 must reject provenance=${badProv} on source_file`);
+      assert.equal(readFileSync(badEnumIndex, 'utf8'), badEnumRaw);
+    }
+
     // 2) partial source missing blind_spots -> stamp fails loudly (non-zero exit)!
     const unstampedIndex = join(dir, 'missing-blindspot.json');
     writeFileSync(unstampedIndex, JSON.stringify({
-      contract_version: 'source-index/2.1.0',
+      contract_version: 'source-index/3.0.0',
       source_root: 'sources',
       sources: [{
         source_id: 'src-partial',
         origin: { path: 'partial.md', sha256: null, bytes: 0 },
         kind: 'document',
-        provenance: 'secondary',
+        provenance: 'source',
         role: '抽样材料',
         audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
         coverage: { status: 'partial', read_scope: '第 1 节', reason: null, impact_if_incomplete: null, counts: null },
@@ -136,14 +159,14 @@ test('prepare-audit-sources.mjs skips excluded & already-hashed unsupported file
 
     const indexPath = join(dir, 'source-index.json');
     writeFileSync(indexPath, JSON.stringify({
-      contract_version: 'source-index/2.1.0',
+      contract_version: 'source-index/3.0.0',
       source_root: 'sources',
       sources: [
         {
           source_id: 'src-note',
           origin: { path: 'note.md', sha256: null, bytes: 0 },
           kind: 'document',
-          provenance: 'primary',
+          provenance: 'source',
           role: '主文档',
           audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
           coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
@@ -153,7 +176,7 @@ test('prepare-audit-sources.mjs skips excluded & already-hashed unsupported file
           source_id: 'src-partial',
           origin: { path: 'partial.md', sha256: null, bytes: 0 },
           kind: 'document',
-          provenance: 'secondary',
+          provenance: 'source',
           role: '局部文档',
           audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
           coverage: { status: 'partial', read_scope: '仅第 1 章', reason: '附录缺失', impact_if_incomplete: '分区域对比不完整', counts: null },
@@ -162,7 +185,7 @@ test('prepare-audit-sources.mjs skips excluded & already-hashed unsupported file
           source_id: 'src-mp4',
           origin: { path: 'video.mp4', sha256: sha256(mp4Bytes), bytes: mp4Bytes.length },
           kind: 'media',
-          provenance: 'primary',
+          provenance: 'source',
           role: '视频',
           audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
           coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
@@ -171,7 +194,7 @@ test('prepare-audit-sources.mjs skips excluded & already-hashed unsupported file
           source_id: 'src-excluded',
           origin: { path: 'does-not-exist-excluded.bin', sha256: null },
           kind: 'other',
-          provenance: 'summary',
+          provenance: 'unverified_summary',
           role: '已排除',
           audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
           coverage: { status: 'excluded', read_scope: null, reason: '超出范围', impact_if_incomplete: '已排除不影响', counts: null },
@@ -187,9 +210,137 @@ test('prepare-audit-sources.mjs skips excluded & already-hashed unsupported file
     const out = JSON.parse(res.stdout);
     assert.equal(out.valid, true);
     const updated = JSON.parse(readFileSync(indexPath, 'utf8'));
+    assert.equal(updated.contract_version, 'source-index/3.0.0');
     assert.equal(updated.sources.find((s) => s.source_id === 'src-note').notes, '-- leading-dashes-note');
     assert.equal(updated.sources.find((s) => s.source_id === 'src-partial').coverage.read_scope, '仅第 1 章');
     assert.ok(updated.index_sha256, 'index_sha256 must be stamped');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('prepare-audit-sources.mjs strictly refuses mutating legacy source-index/2.1.0 ledgers with deprecated_provenance_enum diagnostic', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'prep-legacy-210-reject-'));
+  try {
+    mkdirSync(join(dir, 'sources'), { recursive: true });
+    writeFileSync(join(dir, 'sources', 'a.md'), '# Primary\n');
+    writeFileSync(join(dir, 'sources', 'b.md'), '# Secondary\n');
+    writeFileSync(join(dir, 'sources', 'c.md'), '# Press\n');
+    writeFileSync(join(dir, 'sources', 'd.md'), '# Summary\n');
+
+    const indexPath = join(dir, 'source-index.json');
+    const rawLegacy = JSON.stringify({
+      contract_version: 'source-index/2.1.0',
+      source_root: 'sources',
+      sources: [
+        {
+          source_id: 'src-a',
+          origin: { path: 'a.md', sha256: null, bytes: 0 },
+          kind: 'document',
+          provenance: 'primary',
+          role: '一手资料',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        },
+        {
+          source_id: 'src-b',
+          origin: { path: 'b.md', sha256: null, bytes: 0 },
+          kind: 'document',
+          provenance: 'secondary',
+          role: '行业研报',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        },
+        {
+          source_id: 'src-c',
+          origin: { path: 'c.md', sha256: null, bytes: 0 },
+          kind: 'document',
+          provenance: 'press',
+          role: '媒体报道',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        },
+        {
+          source_id: 'src-d',
+          origin: { path: 'd.md', sha256: null, bytes: 0 },
+          kind: 'document',
+          provenance: 'summary',
+          role: '二手摘要',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        },
+      ],
+      blind_spots: [],
+    }, null, 2);
+    writeFileSync(indexPath, rawLegacy);
+
+    const res = runPrepare(['--source-index', indexPath]);
+    assert.notEqual(res.status, 0, 'prepare-audit-sources MUST strictly refuse mutating legacy source-index/2.1.0');
+    assert.equal(res.stderr.includes('WARN [deprecated_provenance_enum]'), false, 'must refuse upfront instead of emitting partial auto-migration warnings');
+    assert.equal(res.stderr.includes('fact-check ledger register-batch 失败'), false, 'must refuse upfront before delegating to fact-check');
+    assert.match(`${res.stdout}\n${res.stderr}`, /legacy_ledger_write_forbidden/);
+    assert.match(`${res.stdout}\n${res.stderr}`, /deprecated_provenance_enum/);
+    assert.match(`${res.stdout}\n${res.stderr}`, /source-index\/3\.0\.0/);
+    assert.equal(readFileSync(indexPath, 'utf8'), rawLegacy, 'legacy 2.1.0 ledger MUST remain untouched on disk');
+    assert.equal(existsSync(join(dir, 'audit-sources')), false, 'must not create audit-sources when refusing 2.1.0');
+
+    // Even a 2.1.0 ledger with ALL already-hashed files (zero pending changes!) MUST still be refused upfront!
+    const hashedLegacyPath = join(dir, 'source-index-hashed-210.json');
+    const aBytes = readFileSync(join(dir, 'sources', 'a.md'));
+    const rawHashedLegacy = JSON.stringify({
+      contract_version: 'source-index/2.1.0',
+      source_root: 'sources',
+      sources: [{
+        source_id: 'src-a',
+        origin: { path: 'a.md', sha256: sha256(aBytes), bytes: aBytes.length },
+        kind: 'document',
+        provenance: 'source',
+        role: '一手资料',
+        audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+        coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+      }],
+      blind_spots: [],
+    }, null, 2);
+    writeFileSync(hashedLegacyPath, rawHashedLegacy);
+    const hashedRes = runPrepare(['--source-index', hashedLegacyPath]);
+    assert.notEqual(hashedRes.status, 0, '2.1.0 ledger MUST be refused upfront without attempting partial migration');
+    assert.equal(hashedRes.stderr.includes('WARN [deprecated_provenance_enum]'), false, 'must refuse instead of emitting auto-migration warning');
+    assert.match(`${hashedRes.stdout}\n${hashedRes.stderr}`, /legacy_ledger_write_forbidden/);
+    assert.equal(readFileSync(hashedLegacyPath, 'utf8'), rawHashedLegacy);
+
+    // Even a 3.0.0 ledger with legacy enum hiding in audit_layer.upstream_provenance MUST be rejected upfront before touching disk
+    const badUpstreamPath = join(dir, 'source-index-bad-upstream.json');
+    const rawBadUpstream = JSON.stringify({
+      contract_version: 'source-index/3.0.0',
+      source_root: 'sources',
+      sources: [{
+        source_id: 'va-bad-up',
+        origin: { path: 'a.md', sha256: null, bytes: 0 },
+        kind: 'document',
+        provenance: 'verified_derived',
+        role: '分析产出',
+        audit_layer: {
+          mode: 'verified_analysis',
+          path: null,
+          sha256: null,
+          derived_from_sha256: null,
+          snapshot_sha256: null,
+          method: 'test/v1',
+          anchor_marks: null,
+          derived_from_sources: ['src-raw'],
+          analysis_artifacts: [{ path: 'sources/a.md', role: 'results' }],
+          upstream_provenance: ['primary'],
+        },
+        coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+      }],
+      blind_spots: [],
+    }, null, 2);
+    writeFileSync(badUpstreamPath, rawBadUpstream);
+    const badUpRes = runPrepare(['--source-index', badUpstreamPath]);
+    assert.notEqual(badUpRes.status, 0, 'legacy enum in audit_layer.upstream_provenance MUST be rejected');
+    assert.match(`${badUpRes.stdout}\n${badUpRes.stderr}`, /legacy_ledger_write_forbidden/);
+    assert.match(`${badUpRes.stdout}\n${badUpRes.stderr}`, /deprecated_provenance_enum/);
+    assert.equal(readFileSync(badUpstreamPath, 'utf8'), rawBadUpstream);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -216,7 +367,7 @@ test('prepare-audit-sources.mjs preserves verified_analysis entries (including P
       '--path', 'survey.csv',
       '--kind', 'workbook',
       '--role', '原始问卷',
-      '--provenance', 'primary',
+      '--provenance', 'source',
       '--coverage', 'sampled',
       '--read-scope', '华东样本',
       '--gap-scope', '华北未覆盖',
@@ -247,7 +398,7 @@ test('prepare-audit-sources.mjs preserves verified_analysis entries (including P
       '--path', 'brief.md',
       '--kind', 'document',
       '--role', '项目简报',
-      '--provenance', 'primary',
+      '--provenance', 'source',
     ]);
     runFC(['ledger', 'import-analysis', projectIdx, '--from-analysis', analysisDir, '--stamp', '--strict-files']);
 
@@ -257,7 +408,9 @@ test('prepare-audit-sources.mjs preserves verified_analysis entries (including P
     assert.equal(prepRes.status, 0, prepRes.stdout + prepRes.stderr);
 
     const refreshed = JSON.parse(readFileSync(projectIdx, 'utf8'));
+    assert.equal(refreshed.contract_version, 'source-index/3.0.0');
     const va = refreshed.sources.find((s) => s.source_id === 'va-quanti-01');
+    assert.equal(va.provenance, 'verified_derived', 'verified_analysis provenance must remain verified_derived');
     assert.equal(va.audit_layer.mode, 'verified_analysis', 'verified_analysis mode must be preserved');
     assert.deepEqual(va.audit_layer.derived_from_sources, ['src-raw-survey']);
     assert.ok(Array.isArray(va.audit_layer.analysis_artifacts) && va.audit_layer.analysis_artifacts.length === 1);

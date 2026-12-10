@@ -191,13 +191,13 @@ try {
   writeFileSync(join(temp, 'source/research.md'), research);
   const sourceIndex = join(temp, 'source-index.json');
   writeFileSync(sourceIndex, JSON.stringify({
-    contract_version: 'source-index/2.1.0',
+    contract_version: 'source-index/3.0.0',
     source_root: '.',
     sources: [{
       source_id: 'src-research',
       origin: { path: 'source/research.md', sha256: createHash('sha256').update(research).digest('hex'), bytes: research.length },
       kind: 'document',
-      provenance: 'primary',
+      provenance: 'source',
       role: '主要内容',
       audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
       coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
@@ -209,13 +209,13 @@ try {
   }, null, 2));
   assert(!existsSync(join(root, 'scripts/validate-source-index.mjs')), '已移除多余薄包装 scripts/validate-source-index.mjs');
   const factCheckCli = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
-  assert(jsonOutput(runNode(factCheckCli, ['ledger', 'validate', sourceIndex])).valid, 'Source Index 2.1.0 必须通过 fact-check.mjs ledger validate 校验真实文件');
+  assert(jsonOutput(runNode(factCheckCli, ['ledger', 'validate', sourceIndex])).valid, 'Source Index 3.0.0 必须通过 fact-check.mjs ledger validate 校验真实文件');
 
   const sourceReading = readFileSync(join(root, 'references/source-reading.md'), 'utf8');
-  for (const forbidden of ['derived', 'unverified']) {
+  for (const forbidden of ['`primary`', '`secondary`', '`press`', '`summary`', '`derived`', '`unverified`']) {
     assert(!sourceReading.includes(forbidden), `source-reading.md 不应残留过期 provenance 取值：${forbidden}`);
   }
-  for (const allowed of ['primary', 'secondary', 'press', 'summary', 'read_scope', 'gap_scope', 'verified_analysis', 'fact-check.mjs']) {
+  for (const allowed of ['source-index/3.0.0', '`source`', '`verified_derived`', '`unverified_summary`', 'read_scope', 'gap_scope', 'verified_analysis', 'fact-check.mjs']) {
     assert(sourceReading.includes(allowed), `source-reading.md 必须列出：${allowed}`);
   }
 
@@ -241,11 +241,11 @@ try {
     notes: '',
   });
 
-  // 1) 缺省/非法 provenance 必须报错且不写盘
-  for (const [label, badProv] of [['missing', undefined], ['invalid', 'derived']]) {
+  // 1) 缺省/非法 provenance（含 3.0.0 下的旧枚举 primary/summary）必须报错且不写盘
+  for (const [label, badProv] of [['missing', undefined], ['invalid', 'derived'], ['legacy-primary', 'primary'], ['legacy-summary', 'summary']]) {
     const badIndexPath = join(temp, `bad-${label}-source-index.json`);
     const badRaw = JSON.stringify({
-      contract_version: 'source-index/2.1.0',
+      contract_version: 'source-index/3.0.0',
       source_root: '.',
       sources: [makeAuditSource('src-bad', 'source/research.md', 'full', badProv)],
       blind_spots: [],
@@ -253,7 +253,7 @@ try {
     writeFileSync(badIndexPath, badRaw);
     const badRes = runNode(prepareScript, ['--source-index', badIndexPath], { allowFailure: true });
     assert(badRes.status !== 0, `非 unread 来源 provenance=${String(badProv)} 必须报错，实际退出 0`);
-    assert(readFileSync(badIndexPath, 'utf8') === badRaw, '报错时不得把缺省 provenance 洗白写回磁盘');
+    assert(readFileSync(badIndexPath, 'utf8') === badRaw, '报错时不得把缺省或非法 provenance 洗白写回磁盘');
   }
 
   // 2) unread/excluded 跳过；partial/sampled 配齐 gap_scope 盲区后成功盖章，needs_blind_spots 仅包含 partial/sampled
@@ -262,13 +262,13 @@ try {
   writeFileSync(join(temp, 'source/excluded.md'), Buffer.from('# Excluded\n'));
   const mixedIndexPath = join(temp, 'mixed-source-index.json');
   writeFileSync(mixedIndexPath, JSON.stringify({
-    contract_version: 'source-index/2.1.0',
+    contract_version: 'source-index/3.0.0',
     source_root: '.',
     sources: [
-      makeAuditSource('src-full', 'source/research.md', 'full', 'primary'),
-      makeAuditSource('src-partial', 'source/partial.md', 'partial', 'secondary'),
-      makeAuditSource('src-sampled', 'source/sampled.md', 'sampled', 'press'),
-      makeAuditSource('src-excluded', 'source/excluded.md', 'excluded', 'summary'),
+      makeAuditSource('src-full', 'source/research.md', 'full', 'source'),
+      makeAuditSource('src-partial', 'source/partial.md', 'partial', 'source'),
+      makeAuditSource('src-sampled', 'source/sampled.md', 'sampled', 'source'),
+      makeAuditSource('src-excluded', 'source/excluded.md', 'excluded', 'unverified_summary'),
       makeAuditSource('src-unread', 'source/missing-huge-video.mp4', 'unread', undefined),
     ],
     blind_spots: [
@@ -278,6 +278,7 @@ try {
   }, null, 2));
   const prepOut = jsonOutput(runNode(prepareScript, ['--source-index', mixedIndexPath]));
   const updatedMixed = JSON.parse(readFileSync(mixedIndexPath, 'utf8'));
+  assert(updatedMixed.contract_version === 'source-index/3.0.0', 'prepare-audit-sources 必须写出 source-index/3.0.0');
   const unreadEntry = updatedMixed.sources.find((s) => s.source_id === 'src-unread');
   assert(unreadEntry.origin.sha256 === null, 'unread 来源必须在读盘算哈希前跳过，sha256 保持 null');
   assert(!('provenance' in unreadEntry), 'unread 来源不应被补写 provenance');
@@ -286,4 +287,4 @@ try {
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
-pass('结构、source-index/2.1.0、fact-check.mjs 统一 CLI 退役清扫与 check.mjs 契约对齐');
+pass('结构、source-index/3.0.0、fact-check.mjs 统一 CLI 退役清扫与 check.mjs 契约对齐');

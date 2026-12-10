@@ -36,16 +36,16 @@ test('render-diagrams.mjs validates all inputs (including source_id in source-in
     const assetsPath = join(dir, 'by-page.assets.json');
 
     writeFileSync(sourceIndexPath, JSON.stringify({
-      contract_version: 'source-index/2.1.0',
+      contract_version: 'source-index/3.0.0',
       source_root: '.',
       sources: [{
         source_id: 'src-valid',
         origin: { path: 'src.md', sha256: 'a'.repeat(64), bytes: 10 },
         kind: 'document',
-        provenance: 'primary',
-        role: '一手',
+        provenance: 'source',
+        role: '原始输入',
         audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
-        coverage: { status: 'full', scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
       }],
       blind_spots: [],
     }));
@@ -103,16 +103,16 @@ test('render-diagrams.mjs creates and syncs by-page.assets.json with matching al
     const assetsPath = join(dir, 'by-page.assets.json');
 
     writeFileSync(sourceIndexPath, JSON.stringify({
-      contract_version: 'source-index/2.1.0',
+      contract_version: 'source-index/3.0.0',
       source_root: '.',
       sources: [{
         source_id: 'src-flow',
         origin: { path: 'src.md', sha256: 'a'.repeat(64), bytes: 10 },
         kind: 'document',
-        provenance: 'primary',
-        role: '一手',
+        provenance: 'source',
+        role: '原始输入',
         audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
-        coverage: { status: 'full', scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
       }],
       blind_spots: [],
     }));

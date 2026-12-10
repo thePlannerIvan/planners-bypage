@@ -17,7 +17,9 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { moduleScript } from './lib/planners-modules.mjs';
 
 const SUPPORTED_EXTENSIONS = new Set(['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.odt', '.rtf']);
-const VALID_PROVENANCES = new Set(['primary', 'secondary', 'press', 'summary']);
+const CURRENT_CONTRACT_VERSION = 'source-index/3.0.0';
+const VALID_PROVENANCES = new Set(['source', 'verified_derived', 'unverified_summary']);
+const LEGACY_PROVENANCE_SET = new Set(['primary', 'secondary', 'press', 'summary']);
 const SAFE_SOURCE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const EXTRACTION_CONCURRENCY = 4;
 
@@ -26,7 +28,7 @@ const HELP_TEXT = `用法：
   node prepare-audit-sources.mjs --help
 
 参数：
-  --source-index <path>   source-index/2.1.0 台账文件路径
+  --source-index <path>   source-index/3.0.0 台账文件路径（写入命令仅接受 source-index/3.0.0 新枚举；旧版 2.1.0 请先迁移）
   --source-id <id>        仅处理指定 source_id
   --force                 强制重新抽取（忽略已有 audit_companion 缓存）
   -h, --help              显示本帮助信息并退出
@@ -171,6 +173,51 @@ function assertSafeSourceId(sourceId, outputDir) {
   return target;
 }
 
+function assertWritableContractV3(index) {
+  const reasons = [];
+  if (index?.contract_version !== CURRENT_CONTRACT_VERSION) {
+    reasons.push(`contract_version=${JSON.stringify(index?.contract_version ?? null)}`);
+  }
+  for (const source of index?.sources || []) {
+    if (typeof source?.provenance === 'string' && LEGACY_PROVENANCE_SET.has(source.provenance)) {
+      reasons.push(`sources[${source.source_id}].provenance=${source.provenance}`);
+    }
+    if (Array.isArray(source?.audit_layer?.upstream_provenance)) {
+      for (const rawProv of source.audit_layer.upstream_provenance) {
+        if (typeof rawProv === 'string' && LEGACY_PROVENANCE_SET.has(rawProv)) {
+          reasons.push(`sources[${source.source_id}].audit_layer.upstream_provenance=${rawProv}`);
+        }
+      }
+    }
+  }
+  if (reasons.length > 0) {
+    throw new Error(
+      `legacy_ledger_write_forbidden (deprecated_provenance_enum): prepare-audit-sources 仅接受并写出 ${CURRENT_CONTRACT_VERSION} 新枚举（source | verified_derived | unverified_summary），拒绝直接改写旧版台账（${reasons.join('；')}）；只读校验请用 fact-check ledger validate / surface / gate，写入前请先手动迁移至 ${CURRENT_CONTRACT_VERSION}`,
+    );
+  }
+}
+
+function resolveSourceProvenance(source) {
+  const isVa = source.audit_layer?.mode === 'verified_analysis';
+  const raw = source.provenance;
+  if (VALID_PROVENANCES.has(raw)) {
+    if (raw === 'verified_derived' && !isVa) {
+      throw new Error(
+        `来源 ${source.source_id} 的 provenance=verified_derived 仅允许配对 audit_layer.mode=verified_analysis 使用`,
+      );
+    }
+    if (isVa && raw === 'source') {
+      throw new Error(
+        `来源 ${source.source_id} 的 mode=verified_analysis 严禁声明 provenance=source，仅允许 verified_derived 或 unverified_summary`,
+      );
+    }
+    return raw;
+  }
+  throw new Error(
+    `来源 ${source.source_id} 缺少合法 provenance（必须是 source | verified_derived | unverified_summary，当前为 ${JSON.stringify(raw ?? null)}）—— 拒绝静默伪造`,
+  );
+}
+
 function toBatchItem(source, mode, auditLayer, blindSpotBySource = new Map()) {
   const cov = source.coverage || {};
   const bs = blindSpotBySource.get(source.source_id) || {};
@@ -185,7 +232,7 @@ function toBatchItem(source, mode, auditLayer, blindSpotBySource = new Map()) {
     ...(source.acquisition !== undefined ? { acquisition: source.acquisition } : {}),
     kind: source.kind || 'document',
     role: source.role || '',
-    provenance: source.provenance,
+    ...(source.provenance !== undefined ? { provenance: source.provenance } : {}),
     ...(source.evidence_role ? { evidence_role: source.evidence_role } : {}),
     mode,
     ...(mode !== 'source_file' && auditLayer?.path ? { audit_path: auditLayer.path } : {}),
@@ -248,27 +295,28 @@ async function main() {
   const force = Boolean(flags['--force']);
   const factCheckCli = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
 
+  assertWritableContractV3(index);
+
   if (selectedId && !(index.sources || []).some((source) => source.source_id === selectedId)) {
     throw new Error(`source-index 中不存在 ${selectedId}`);
   }
 
   const pending = [];
   const extractJobs = [];
+  const warnings = [];
   let reused = 0;
 
   // Phase 1：全量校验安全标识与元数据、跳过 unread/excluded 与无需重算的不支持格式（零 readFileSync 读大文件）
   for (const source of index.sources || []) {
-    if (selectedId && source.source_id !== selectedId) continue;
-
     const outputPath = assertSafeSourceId(source.source_id, outputDir);
     const covStatus = source.coverage?.status || 'full';
-    if (covStatus === 'unread' || covStatus === 'excluded') continue;
+    const isSkipped = covStatus === 'unread' || covStatus === 'excluded';
 
-    if (!VALID_PROVENANCES.has(source.provenance)) {
-      throw new Error(
-        `来源 ${source.source_id} 缺少合法 provenance（必须是 primary | secondary | press | summary，当前为 ${JSON.stringify(source.provenance ?? null)}）—— 拒绝静默设为 primary`,
-      );
-    }
+    if (selectedId && source.source_id !== selectedId) continue;
+    if (isSkipped) continue;
+
+    resolveSourceProvenance(source);
+    const auditLayer = source.audit_layer;
 
     const originPath = source.origin?.path || '';
     const fullPath = resolve(sourceRoot, originPath);
@@ -278,43 +326,45 @@ async function main() {
 
     const extension = extname(fullPath).toLowerCase();
     const fileSize = statSync(fullPath).size;
-    if (source.audit_layer?.mode === 'verified_analysis') {
+    if (auditLayer?.mode === 'verified_analysis') {
       const sourceHash = await sha256Stream(fullPath);
       const hashChanged = source.origin?.sha256 !== sourceHash || source.origin?.bytes !== fileSize;
-      if (hashChanged || index.contract_version !== 'source-index/2.1.0') {
-        pending.push({ source, mode: 'verified_analysis', auditLayer: source.audit_layer });
+      if (hashChanged) {
+        pending.push({ source, mode: 'verified_analysis', auditLayer });
       }
       continue;
     }
     if (!SUPPORTED_EXTENSIONS.has(extension)) {
-      const alreadyCurrent = Boolean(source.origin?.sha256)
-        && source.origin?.bytes === fileSize
-        && index.contract_version === 'source-index/2.1.0';
+      const alreadyCurrent = Boolean(source.origin?.sha256) && source.origin?.bytes === fileSize;
       if (alreadyCurrent) continue;
       const sourceHash = await sha256Stream(fullPath);
       const hashChanged = source.origin?.sha256 !== sourceHash || source.origin?.bytes !== fileSize;
-      if (hashChanged || index.contract_version !== 'source-index/2.1.0') {
-        pending.push({ source, mode: source.audit_layer?.mode || 'source_file', auditLayer: source.audit_layer });
+      if (hashChanged) {
+        pending.push({ source, mode: auditLayer?.mode || 'source_file', auditLayer });
       }
       continue;
     }
 
     const sourceHash = await sha256Stream(fullPath);
     const hashChanged = source.origin?.sha256 !== sourceHash || source.origin?.bytes !== fileSize;
-    const previousPath = source.audit_layer?.path ? resolve(indexDir, source.audit_layer.path) : null;
+    const previousPath = auditLayer?.path ? resolve(indexDir, auditLayer.path) : null;
     const reusable = !force && previousPath && existsSync(previousPath) && statSync(previousPath).isFile()
-      && source.audit_layer.derived_from_sha256 === sourceHash
-      && source.audit_layer.sha256 === await sha256Stream(previousPath);
+      && auditLayer.derived_from_sha256 === sourceHash
+      && auditLayer.sha256 === await sha256Stream(previousPath);
 
     if (reusable) {
       reused += 1;
-      if (hashChanged || index.contract_version !== 'source-index/2.1.0') {
-        pending.push({ source, mode: 'audit_companion', auditLayer: source.audit_layer });
+      if (hashChanged) {
+        pending.push({ source, mode: 'audit_companion', auditLayer });
       }
       continue;
     }
 
     extractJobs.push({ source, fullPath, extension, sourceHash, outputPath });
+  }
+
+  for (const w of warnings) {
+    console.error(`WARN [${w.code}] ${w.message}`);
   }
 
   // Phase 2：并发抽取，全部成功才落盘任何 .txt 文件
@@ -348,7 +398,7 @@ async function main() {
     }
   }
 
-  const changed = pending.length > 0 || index.contract_version !== 'source-index/2.1.0';
+  const changed = pending.length > 0 || index.contract_version !== CURRENT_CONTRACT_VERSION;
   if (pending.length > 0) {
     const batchDir = mkdtempSync(join(tmpdir(), 'planners-bypage-batch-'));
     const batchFile = join(batchDir, 'batch.json');
@@ -386,10 +436,12 @@ async function main() {
 
   process.stdout.write(`${JSON.stringify({
     valid: true,
+    contract_version: refreshed.contract_version,
     processed: extractedItems.length,
     reused,
     changed,
     needs_blind_spots: needsBlindSpots,
+    warnings,
     source_index: indexPath,
     audit_sources_dir: outputDir,
   })}\n`);

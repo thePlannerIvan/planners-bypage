@@ -253,16 +253,16 @@ test('check.mjs diagram checks verify source_id existence, non-empty sha256, rea
     const svgPath = join(dir, 'assets', 'flow.svg');
 
     writeFileSync(sourceIndexPath, JSON.stringify({
-      contract_version: 'source-index/2.1.0',
+      contract_version: 'source-index/3.0.0',
       source_root: '.',
       sources: [{
         source_id: 'src-real',
         origin: { path: 'src.md', sha256: 'a'.repeat(64), bytes: 10 },
         kind: 'document',
-        provenance: 'primary',
-        role: '一手',
+        provenance: 'source',
+        role: '原始输入',
         audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
-        coverage: { status: 'full', scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
       }],
       blind_spots: [],
     }));
@@ -448,7 +448,7 @@ test('check.mjs enforces zero-anchor doc-assets/1 (rejects legacy block anchors 
   }
 });
 
-test('check.mjs accepts verified_analysis source_id from source-index/2.1.0 for diagram citations', () => {
+test('check.mjs accepts verified_analysis source_id from source-index/3.0.0 for diagram citations', () => {
   const dir = mkdtempSync(join(tmpdir(), 'check-verified-analysis-'));
   try {
     mkdirSync(join(dir, 'assets'), { recursive: true });
@@ -463,13 +463,13 @@ test('check.mjs accepts verified_analysis source_id from source-index/2.1.0 for 
     const svgHash = sha256(svgBody);
 
     writeFileSync(sourceIndexPath, JSON.stringify({
-      contract_version: 'source-index/2.1.0',
+      contract_version: 'source-index/3.0.0',
       source_root: '.',
       sources: [{
         source_id: 'va-quanti-repurchase',
         origin: { path: 'report.md', sha256: 'a'.repeat(64), bytes: 10 },
         kind: 'document',
-        provenance: 'primary',
+        provenance: 'verified_derived',
         role: '定量复购分析',
         audit_layer: {
           mode: 'verified_analysis',

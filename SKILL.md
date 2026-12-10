@@ -12,7 +12,7 @@ description: 将已确认提案主线或多源资料展开为 PPT 逐页正文�
 - **目标（Objective）**：消化已确认提案主线或原始多源资料，编写高信息密度、适合排版的 PPT 逐页正文 `<Project>/.planners/by-page.md`，补全核查底稿（`audit_companion`），经独立事实核查与 Planners-note 多轮审阅定稿后直接交接 `planners-board`。
 - **可观察判据（Key Results）**：
   - `<Project>/.planners/by-page.md`：符合 [By-page 契约](contracts/by-page.md)（`#` 章节、`##` 页、必填 `### 正文`、可选 `### 口播`/`### 制作` 及页末 `>` 出处），正文保持纯观众可见表达（核查结论仅留 `.planners/fact-audit.json` 与对话摘要）。
-  - `<Project>/.planners/source-index.json`：来源台账（Source Index）登记全部来源、四级来源等级、已读/未读盲区与分析箱可继承的分析结果（`verified_analysis`），重点二进制文档已抽取核查底稿（`audit_companion`）并完成校验盖章。
+  - `<Project>/.planners/source-index.json`：来源台账（Source Index，`source-index/3.0.0`）登记全部来源、血统式三值来源等级（`source` / `verified_derived` / `unverified_summary`）、已读/未读盲区与分析箱可继承的分析结果（`verified_analysis`），重点二进制文档已抽取核查底稿（`audit_companion`）并完成校验盖章。
   - `<Project>/.planners/fact-audit.json`：由独立上下文 `planners-fact-check` 产出并绑定当前 `by-page.md` 原始字节 SHA-256；最终放行前零未解事实错误。
   - **交付边界**：本阶段聚焦逐页文案、配图资产与事实可审计性；版式排布、SVG 画布制作与 PPTX 导出由 `planners-board` 承接。
 

@@ -13,7 +13,7 @@ Bypage 不重复实现核查逻辑；核查规则与独立核查员由 `planners
      node "<F>/scripts/fact-check.mjs" audit "<Project>/.planners/fact-audit.json"
      node "<F>/scripts/fact-check.mjs" gate "<Project>/.planners/fact-audit.json"
      ```
-     两条命令均返回退出码 `0` 方可放行（校验 `fact-audit/1.1.0`、来源台账合法性、标准原始字节 SHA-256、预扫指纹、孤儿数字、算式复算、禁止引用 `summary` 与零未解错误）。
+     两条命令均返回退出码 `0` 方可放行（校验 `fact-audit/1.1.0`、来源台账合法性、标准原始字节 SHA-256、预扫指纹与规范内容哈希、孤儿数字、算式复算、禁止引用 `unverified_summary`/`unread`/`excluded` 与零未解错误）。
 
 ## 交付与正文规范
 
