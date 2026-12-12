@@ -406,7 +406,7 @@ try {
   // 生成两份 DSH surface：同目录分桶隔离，互不覆盖
   const storySurface = jsonOutput(spawnSync(process.execPath, [plannersNoteCli, 'surface', e2eStoryline, '--json'], { encoding: 'utf8', env: process.env }));
   const bypageSurface = jsonOutput(spawnSync(process.execPath, [plannersNoteCli, 'surface', e2eByPage, '--json'], { encoding: 'utf8', env: process.env }));
-  assert(storySurface.ok && bypageSurface.ok, 'E2E: 两份工作稿都能生成 DSH surface');
+  assert(storySurface.ok && bypageSurface.ok, 'E2E: 两份纯净文档都能生成 DSH surface');
   assert(storySurface.surface_path !== bypageSurface.surface_path, 'E2E: 同目录双稿 surface 必须分桶隔离');
   assert(storySurface.surface.id !== bypageSurface.surface.id, 'E2E: 同目录双稿 surface id 必须不同');
 

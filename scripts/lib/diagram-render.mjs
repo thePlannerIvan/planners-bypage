@@ -25,7 +25,7 @@ export const DIAGRAM_CONTRACT = 'diagram-manifest/1.0.0';
 
 /**
  * 烘焙进 SVG 的主题。SVG 走 `<img>` 时是隔离文档，页面 CSS 变量进不去 ——
- * 所以颜色/字体必须在渲染时写成字面值，产物才在审阅页、planners-board、浏览器里长得一样。
+ * 所以颜色/字体必须在渲染时写成字面值，产物才在审阅面、planners-board、浏览器里长得一样。
  */
 export const FONT_STACK = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
 
@@ -211,11 +211,17 @@ export function decodeHtmlEntities(text) {
   });
 }
 
+/** 统一换行符并剥离外层三反引号代码围栏，确保渲染与校验两端完全同构。 */
+export function stripMermaidCodeFence(source) {
+  return String(source ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/^\s*```[^\n]*\n/, '')
+    .replace(/\n```\s*$/, '');
+}
+
 /** 剥离 Mermaid 源码中的 `%%{...}%%` 指令块与 `%%` 行内注释。 */
 export function stripMermaidComments(source) {
-  return String(source ?? '')
-    .replace(/^\s*```[a-zA-Z]*\r?\n/, '')
-    .replace(/\r?\n```\s*$/, '')
+  return stripMermaidCodeFence(source)
     .replace(/%%\{[\s\S]*?\}%%/g, '')
     .replace(/(^|[ \t])%%.*$/gm, '$1');
 }

@@ -282,8 +282,15 @@ try {
   const unreadEntry = updatedMixed.sources.find((s) => s.source_id === 'src-unread');
   assert(unreadEntry.origin.sha256 === null, 'unread 来源必须在读盘算哈希前跳过，sha256 保持 null');
   assert(!('provenance' in unreadEntry), 'unread 来源不应被补写 provenance');
-  assert(JSON.stringify(prepOut.needs_blind_spots) === JSON.stringify(['src-partial', 'src-sampled']),
-    `needs_blind_spots 只能包含 partial/sampled，实际：${JSON.stringify(prepOut.needs_blind_spots)}`);
+  assert(JSON.stringify(prepOut.needs_blind_spots) === JSON.stringify([]),
+    `已登记 blind_spots 的 partial/sampled 来源不应重复报入 needs_blind_spots，实际：${JSON.stringify(prepOut.needs_blind_spots)}`);
+
+  // 当已计算哈希的 partial 来源尚未登记 blind_spots 时，needs_blind_spots 准确报出该来源
+  updatedMixed.blind_spots = updatedMixed.blind_spots.filter((b) => b.source_id !== 'src-sampled');
+  writeFileSync(mixedIndexPath, JSON.stringify(updatedMixed, null, 2));
+  const prepMissingBs = jsonOutput(runNode(prepareScript, ['--source-index', mixedIndexPath]));
+  assert(JSON.stringify(prepMissingBs.needs_blind_spots) === JSON.stringify(['src-sampled']),
+    `needs_blind_spots 必须准确报出尚未登记 blind_spots 的 partial/sampled 来源，实际：${JSON.stringify(prepMissingBs.needs_blind_spots)}`);
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

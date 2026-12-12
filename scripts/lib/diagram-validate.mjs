@@ -1,8 +1,8 @@
 /**
  * Diagram manifest (`diagram-manifest/1.0.0`) validation & text-drift verification helpers.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, relative, resolve, sep } from 'node:path';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { sha256 } from './cli-utils.mjs';
 import {
   DIAGRAM_CONTRACT,
@@ -11,9 +11,113 @@ import {
   extractTexts,
   loadPele,
   renderDiagram,
+  stripMermaidCodeFence,
   stripMermaidComments,
 } from './diagram-render.mjs';
 import { imageReferences } from './markdown-outline.mjs';
+
+export function checkDiagramSourceId(
+  diagram,
+  label,
+  sourceIds,
+  ineligibleSources,
+  errors,
+  { missingCode = 'asset_source_id' } = {},
+) {
+  const sid = String(diagram.source_id || '').trim();
+  if (!sid) {
+    errors.push({
+      code: missingCode,
+      asset_id: label,
+      message: '图必须登记 source_id（图内事实来自哪条来源），否则图内事实不可核查',
+    });
+    return;
+  }
+  if (sourceIds && !sourceIds.has(sid)) {
+    if (ineligibleSources?.has(sid)) {
+      errors.push({
+        code: 'asset_source_id_ineligible',
+        asset_id: label,
+        message: `source_id「${sid}」不可引用：${ineligibleSources.get(sid)}`,
+      });
+    } else {
+      errors.push({
+        code: 'asset_source_id_unknown',
+        asset_id: label,
+        message: `source_id「${sid}」在来源台账 source-index.json 中不存在`,
+      });
+    }
+  }
+}
+
+export function resolveDiagramOutputPath(manifestDir, rawOutput) {
+  if (typeof rawOutput !== 'string' || !rawOutput.trim()) {
+    return { ok: false, code: 'output_missing', message: '缺少 output 路径', outputAbs: null };
+  }
+  const rootAbs = resolve(manifestDir);
+  const targetAbs = resolve(rootAbs, rawOutput.trim());
+  if (!targetAbs.startsWith(rootAbs + sep)) {
+    return {
+      ok: false,
+      code: 'output_outside_manifest_dir',
+      message: `output 路径越出清单所在目录：${rawOutput}`,
+      outputAbs: null,
+    };
+  }
+
+  let realRoot;
+  try {
+    realRoot = realpathSync(rootAbs);
+  } catch {
+    return {
+      ok: false,
+      code: 'output_outside_manifest_dir',
+      message: `无法解析清单目录真实路径：${rootAbs}`,
+      outputAbs: null,
+    };
+  }
+
+  const segments = relative(rootAbs, targetAbs).split(sep).filter(Boolean);
+  let cursor = rootAbs;
+  for (const seg of segments) {
+    cursor = join(cursor, seg);
+    let lst;
+    try {
+      lst = lstatSync(cursor);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') break;
+      return {
+        ok: false,
+        code: 'output_outside_manifest_dir',
+        message: `无法校验 output 路径状态：${rawOutput}`,
+        outputAbs: null,
+      };
+    }
+    let realCursor;
+    try {
+      realCursor = realpathSync(cursor);
+    } catch {
+      return {
+        ok: false,
+        code: 'output_outside_manifest_dir',
+        message: `output 路径包含无效或悬空符号链接：${rawOutput}`,
+        outputAbs: null,
+      };
+    }
+    if (lst.isSymbolicLink() || realCursor !== cursor) {
+      if (realCursor !== realRoot && !realCursor.startsWith(realRoot + sep)) {
+        return {
+          ok: false,
+          code: 'output_outside_manifest_dir',
+          message: `output 路径通过符号链接越出清单所在目录：${rawOutput}`,
+          outputAbs: null,
+        };
+      }
+    }
+  }
+
+  return { ok: true, outputAbs: targetAbs };
+}
 
 const DERIVES_NUMBERS = new Set([
   'pie', 'gantt', 'quadrantChart', 'xychart', 'sankey', 'radar', 'treemap', 'journey', 'timeline',
@@ -101,6 +205,7 @@ export async function validateDiagramsInMemory({
   copyPages,
   copyDir,
   sourceIds,
+  ineligibleSources = null,
   finalMode,
   checkRender,
   errors,
@@ -137,26 +242,20 @@ export async function validateDiagramsInMemory({
       errors.push({ code: 'syntax', asset_id: label, message: 'syntax 目前只支持 mermaid' });
     }
 
-    const sid = String(diagram.source_id || '').trim();
-    if (!sid) {
-      errors.push({ code: 'asset_source_id', asset_id: label, message: '图必须登记 source_id，否则图内事实不可核查' });
-    } else if (sourceIds && !sourceIds.has(sid)) {
-      errors.push({
-        code: 'asset_source_id_unknown',
-        asset_id: label,
-        message: `source_id「${sid}」在 source-index.json 中不存在`,
-      });
-    }
+    checkDiagramSourceId(diagram, label, sourceIds, ineligibleSources, errors, {
+      missingCode: 'asset_source_id',
+    });
 
     if (!String(diagram.source || '').trim()) {
       errors.push({ code: 'source_empty', asset_id: label, message: '缺少 Mermaid 文字源 —— 图内文字将无法核查' });
       continue;
     }
-    const outputAbs = diagram.output ? resolve(manifestDir, diagram.output) : null;
-    if (!outputAbs) {
-      errors.push({ code: 'output_missing', asset_id: label, message: '缺少 output 路径' });
+    const outCheck = resolveDiagramOutputPath(manifestDir, diagram.output);
+    if (!outCheck.ok) {
+      errors.push({ code: outCheck.code, asset_id: label, message: outCheck.message });
       continue;
     }
+    const outputAbs = outCheck.outputAbs;
     if (!existsSync(outputAbs)) {
       errors.push({ code: 'output_missing_file', asset_id: label, message: `产物不存在：${outputAbs}` });
       continue;
@@ -238,7 +337,7 @@ export async function validateDiagramsInMemory({
       for (const { diagram, label, expectedHash } of pending) {
         try {
           const result = renderDiagram(pele, {
-            source: String(diagram.source).replace(/^\s*```[a-zA-Z]*\n/, '').replace(/\n```\s*$/, ''),
+            source: stripMermaidCodeFence(diagram.source),
             options: diagram.options || {},
             theme: doc.theme || {},
           });

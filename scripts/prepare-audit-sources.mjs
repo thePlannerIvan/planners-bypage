@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * 批量校验来源元数据并并行抽取 PDF / Office 审计文本底账（audit_companion），
- * 保留已验证分析层（verified_analysis），最后单次调用 `planners-fact-check/scripts/fact-check.mjs`
+ * 批量校验来源元数据并并行抽取 PDF / Office 纯文本核查底稿（audit_companion），
+ * 保留可继承的分析结果（verified_analysis），最后单次调用 `planners-fact-check/scripts/fact-check.mjs`
  * 的 `ledger register-batch` 与 `ledger stamp`。
  *
  * 用法：node prepare-audit-sources.mjs --source-index <source-index.json> [--source-id <id>] [--force] [--help]
@@ -17,6 +17,11 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { moduleScript } from './lib/planners-modules.mjs';
 
 const SUPPORTED_EXTENSIONS = new Set(['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.odt', '.rtf']);
+const TEXT_OR_TABLE_EXTENSIONS = new Set([
+  '.md', '.markdown', '.txt', '.csv', '.tsv', '.json', '.jsonl', '.yaml', '.yml',
+  '.html', '.htm', '.xml', '.xlsx', '.xls', '.ods', '.sql', '.log', '.py', '.js', '.mjs', '.ts',
+]);
+const TEXT_OR_TABLE_KINDS = new Set(['document', 'workbook', 'table', 'dataset', 'webpage']);
 const CURRENT_CONTRACT_VERSION = 'source-index/3.0.0';
 const VALID_PROVENANCES = new Set(['source', 'verified_derived', 'unverified_summary']);
 const LEGACY_PROVENANCE_SET = new Set(['primary', 'secondary', 'press', 'summary']);
@@ -240,7 +245,10 @@ function toBatchItem(source, mode, auditLayer, blindSpotBySource = new Map()) {
     ...(mode !== 'source_file' && auditLayer?.anchor_marks ? { anchor_marks: auditLayer.anchor_marks } : {}),
     ...(mode !== 'source_file' && auditLayer?.snapshot_sha256 ? { snapshot_sha256: auditLayer.snapshot_sha256 } : {}),
     ...(mode !== 'source_file' && auditLayer?.derived_from_sha256 ? { derived_from_sha256: auditLayer.derived_from_sha256 } : {}),
-    ...(mode === 'verified_analysis' && auditLayer?.analysis_artifacts ? { analysis_artifacts: auditLayer.analysis_artifacts } : {}),
+    ...((mode === 'verified_analysis' || mode === 'normalized_corpus' || mode === 'normalized_table')
+      && auditLayer?.analysis_artifacts
+      ? { analysis_artifacts: auditLayer.analysis_artifacts }
+      : {}),
     ...(mode === 'verified_analysis' && auditLayer?.derived_from_sources ? { derived_from_sources: auditLayer.derived_from_sources } : {}),
     ...(mode === 'verified_analysis' && auditLayer?.upstream_source_index ? { upstream_source_index: auditLayer.upstream_source_index } : {}),
     ...(mode === 'verified_analysis' && auditLayer?.upstream_provenance ? { upstream_provenance: auditLayer.upstream_provenance } : {}),
@@ -283,7 +291,7 @@ async function main() {
 
   const indexPath = resolve(flags['--source-index']);
   if (!existsSync(indexPath) || !statSync(indexPath).isFile()) {
-    console.error(`找不到来源索引文件：${indexPath}`);
+    console.error(`找不到来源台账文件：${indexPath}`);
     process.exit(2);
   }
 
@@ -329,17 +337,22 @@ async function main() {
     if (auditLayer?.mode === 'verified_analysis') {
       const sourceHash = await sha256Stream(fullPath);
       const hashChanged = source.origin?.sha256 !== sourceHash || source.origin?.bytes !== fileSize;
-      if (hashChanged) {
+      if (hashChanged || force) {
         pending.push({ source, mode: 'verified_analysis', auditLayer });
       }
       continue;
     }
     if (!SUPPORTED_EXTENSIONS.has(extension)) {
-      const alreadyCurrent = Boolean(source.origin?.sha256) && source.origin?.bytes === fileSize;
+      const isTextOrTable = TEXT_OR_TABLE_EXTENSIONS.has(extension)
+        || TEXT_OR_TABLE_KINDS.has(String(source.kind || '').trim().toLowerCase());
+      const alreadyCurrent = !force
+        && !isTextOrTable
+        && Boolean(source.origin?.sha256)
+        && source.origin?.bytes === fileSize;
       if (alreadyCurrent) continue;
       const sourceHash = await sha256Stream(fullPath);
       const hashChanged = source.origin?.sha256 !== sourceHash || source.origin?.bytes !== fileSize;
-      if (hashChanged) {
+      if (hashChanged || force) {
         pending.push({ source, mode: auditLayer?.mode || 'source_file', auditLayer });
       }
       continue;
@@ -430,8 +443,16 @@ async function main() {
   }
 
   const refreshed = JSON.parse(readFileSync(indexPath, 'utf8'));
+  const recordedBlindSpotSources = new Set(
+    (refreshed.blind_spots || [])
+      .filter((bs) => bs && typeof bs.source_id === 'string' && String(bs.gap_scope ?? bs.scope ?? '').trim() !== '')
+      .map((bs) => bs.source_id),
+  );
   const needsBlindSpots = (refreshed.sources || [])
-    .filter((source) => source.coverage && (source.coverage.status === 'partial' || source.coverage.status === 'sampled'))
+    .filter((source) =>
+      source.coverage
+      && (source.coverage.status === 'partial' || source.coverage.status === 'sampled')
+      && !recordedBlindSpotSources.has(source.source_id))
     .map((source) => source.source_id);
 
   process.stdout.write(`${JSON.stringify({

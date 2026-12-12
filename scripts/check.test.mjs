@@ -25,6 +25,59 @@ test('check.mjs --help is informative and exits 0', () => {
   assert.match(res.stdout, /--final/);
   assert.match(res.stdout, /--check-render/);
   assert.match(res.stdout, /--text/);
+  assert.match(res.stdout, /纯净文档/);
+  assert.equal(res.stdout.includes('工作' + '稿'), false, '--help must not use retired working-draft term');
+});
+
+test('planners-bypage active docs, ADRs, and CLI scripts contain zero forbidden glossary terms', () => {
+  const skillRoot = resolve(HERE, '..');
+  const targets = [
+    'SKILL.md',
+    'README.md',
+    'CONTRIBUTING.md',
+    'contracts/by-page.md',
+    'contracts/diagram-manifest.schema.json',
+    'references/architecture.md',
+    'references/content-handoff.md',
+    'references/diagram-lifecycle.md',
+    'references/source-reading.md',
+    'references/verification.md',
+    'templates/by-page.md',
+    'docs/adr/0001-pure-markdown-three-section-bypage-protocol-and-unified-gate.md',
+    'docs/adr/0002-deterministic-content-stage-diagram-rendering-and-source-binding.md',
+    'scripts/check.mjs',
+    'scripts/import-storyline-doc.mjs',
+    'scripts/prepare-audit-sources.mjs',
+    'scripts/render-diagrams.mjs',
+    'scripts/lib/bypage-rules.mjs',
+    'scripts/lib/cli-utils.mjs',
+    'scripts/lib/diagram-render.mjs',
+    'scripts/lib/diagram-validate.mjs',
+    'scripts/lib/doc-assets.mjs',
+    'agents/openai.yaml',
+  ];
+  const forbidden = [
+    '工作' + '稿',
+    '来源' + '索引',
+    '源' + '索引',
+    '审计' + '底账',
+    '来源' + '底账',
+    '审阅' + '页',
+    '修订' + '页',
+    'Storyline ' + '工作台',
+    '核查' + '工作台',
+    '护' + '栏',
+    '防' + '线',
+    '项目' + '身份证',
+    '账' + '本',
+  ];
+  for (const rel of targets) {
+    const abs = join(skillRoot, rel);
+    const content = readFileSync(abs, 'utf8');
+    for (const term of forbidden) {
+      assert.equal(content.includes(term), false, `${rel} contains forbidden term "${term}"`);
+    }
+  }
 });
 
 test('check.mjs has zero spawnSync and zero planners-note dependency', () => {
@@ -179,6 +232,129 @@ test('check.mjs does NOT let trailing > quote inside ### 制作 pass as sources'
         `${label} 应报 page_sources_empty，实际：${JSON.stringify(json.errors)}`,
       );
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('check.mjs rejects trailing callouts and non-source remarks even when optional ### 制作 is omitted', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'check-no-prod-callout-'));
+  try {
+    const rejectCases = [
+      [
+        '省略制作小节时的 [!NOTE] 提示框（含数据字样）',
+        [
+          '### 正文',
+          '',
+          '核心留存达到 65%。',
+          '',
+          '> [!NOTE]',
+          '> 本页数据仅作内部排版示意。',
+        ].join('\n'),
+      ],
+      [
+        '仅含正文与口播时的 **提示**：引用块',
+        [
+          '### 正文',
+          '',
+          '核心留存达到 65%。',
+          '',
+          '### 口播',
+          '',
+          '口头解释留存口径。',
+          '',
+          '> **提示**：请与调研报告口径对齐。',
+        ].join('\n'),
+      ],
+      [
+        '省略制作小节时的多行 **提示** 标题块',
+        [
+          '### 正文',
+          '',
+          '核心留存达到 65%。',
+          '',
+          '> **提示**',
+          '> 左侧留白 20% 以上，参考上页数据对比。',
+        ].join('\n'),
+      ],
+      [
+        '省略制作小节时的无来源普通备注引用',
+        [
+          '### 正文',
+          '',
+          '核心留存达到 65%。',
+          '',
+          '> 保持整体米白底色与高对比黑字，主视觉居中。',
+        ].join('\n'),
+      ],
+      [
+        '省略制作小节时紧贴列表无空行的内联引用',
+        [
+          '### 正文',
+          '',
+          '- 核心留存达到 65%',
+          '> 调研报告 P10（2026-11）',
+        ].join('\n'),
+      ],
+    ];
+
+    for (const [label, body] of rejectCases) {
+      const file = join(dir, 'by-page.md');
+      writeFileSync(file, [
+        '---',
+        'contract: planners-doc/2',
+        'doc: by-page',
+        `project: ${label}`,
+        '---',
+        '',
+        '# 一、章',
+        '',
+        '## 页一',
+        '',
+        body,
+      ].join('\n'));
+
+      const res = runCheck([file]);
+      assert.equal(res.status, 1, `${label} 必须失败，实际 status=${res.status}`);
+      const json = JSON.parse(res.stdout);
+      const codes = json.errors.map((e) => e.code);
+      assert.equal(
+        codes.includes('page_sources_empty'),
+        true,
+        `${label} 应报 page_sources_empty，实际：${JSON.stringify(json.errors)}`,
+      );
+      assert.equal(
+        json.warnings.some((w) => w.code === 'page_sources_not_at_end'),
+        true,
+        `${label} 应提示 page_sources_not_at_end，实际：${JSON.stringify(json.warnings)}`,
+      );
+    }
+
+    // Positive case: omitting ### 制作 with a callout in body followed by a real trailing source passes
+    const validFile = join(dir, 'by-page-valid.md');
+    writeFileSync(validFile, [
+      '---',
+      'contract: planners-doc/2',
+      'doc: by-page',
+      'project: 省略制作含提示框与真出处',
+      '---',
+      '',
+      '# 一、章',
+      '',
+      '## 页一',
+      '',
+      '### 正文',
+      '',
+      '核心留存达到 65%。',
+      '',
+      '> [!NOTE] 提示框留在正文末尾，其后紧跟真实页末出处。',
+      '',
+      '> 来源：调研报告 P10（2026-11）。',
+    ].join('\n'));
+    const okRes = runCheck([validFile]);
+    assert.equal(okRes.status, 0, okRes.stdout + okRes.stderr);
+    const okJson = JSON.parse(okRes.stdout);
+    assert.equal(okJson.checked.source_blocks, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -534,6 +710,132 @@ test('check.mjs accepts verified_analysis source_id from source-index/3.0.0 for 
 
     const res = runCheck([copyPath, '--manifest', manifestPath, '--assets', assetsPath, '--source-index', sourceIndexPath, '--final']);
     assert.equal(res.status, 0, res.stdout + res.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('check.mjs rejects diagrams bound to unverified_summary, legacy summary, unread, or excluded sources', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'check-diag-ineligible-source-'));
+  try {
+    mkdirSync(join(dir, 'assets'), { recursive: true });
+    const copyPath = join(dir, 'by-page.md');
+    const manifestPath = join(dir, 'diagram-manifest.json');
+    const assetsPath = join(dir, 'by-page.assets.json');
+    const sourceIndexPath = join(dir, 'source-index.json');
+    const svgPath = join(dir, 'assets', 'flow.svg');
+
+    const svgBody = '<svg xmlns="http://www.w3.org/2000/svg"><text>测试节点</text></svg>';
+    writeFileSync(svgPath, svgBody);
+    const svgHash = sha256(svgBody);
+
+    writeFileSync(sourceIndexPath, JSON.stringify({
+      contract_version: 'source-index/3.0.0',
+      source_root: '.',
+      sources: [
+        {
+          source_id: 'src-unverified-sum',
+          origin: { path: 'sum.md', sha256: 'a'.repeat(64), bytes: 10 },
+          kind: 'document',
+          provenance: 'unverified_summary',
+          role: '无原件摘要',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        },
+        {
+          source_id: 'src-legacy-sum',
+          origin: { path: 'legacy.md', sha256: 'a'.repeat(64), bytes: 10 },
+          kind: 'document',
+          provenance: 'summary',
+          role: '旧版摘要',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        },
+        {
+          source_id: 'src-unread-status',
+          origin: { path: 'unread.pdf', sha256: null },
+          kind: 'document',
+          role: '未读文件',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'unread', read_scope: null, reason: '未读', impact_if_incomplete: '不引证', counts: null },
+        },
+        {
+          source_id: 'src-unread-scope',
+          origin: { path: 'unread-scope.md', sha256: 'a'.repeat(64), bytes: 10 },
+          kind: 'document',
+          provenance: 'source',
+          role: 'read_scope=unread',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'partial', read_scope: 'unread', reason: '未读', impact_if_incomplete: '不引证', counts: null },
+        },
+        {
+          source_id: 'src-excluded',
+          origin: { path: 'excluded.md', sha256: null },
+          kind: 'document',
+          provenance: 'source',
+          role: '已排除',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'excluded', read_scope: null, reason: '排除', impact_if_incomplete: '不引证', counts: null },
+        },
+      ],
+      blind_spots: [],
+    }, null, 2));
+
+    writeFileSync(copyPath, [
+      '---',
+      'contract: planners-doc/2',
+      'doc: by-page',
+      'project: 非法示意图来源拦截',
+      '---',
+      '',
+      '# 一、章',
+      '',
+      '## 页一',
+      '',
+      '### 正文',
+      '',
+      '![示意图](assets/flow.svg)',
+      '',
+      '> 来源：调研报告 P01（2026-11）。',
+    ].join('\n'));
+
+    writeFileSync(assetsPath, JSON.stringify({
+      contract: 'doc-assets/1',
+      doc: 'by-page.md',
+      assets: [{
+        path: 'assets/flow.svg',
+        kind: 'svg',
+        sha256: svgHash,
+        bytes: Buffer.byteLength(svgBody),
+        anchors: [],
+        alt: '示意图',
+      }],
+    }));
+
+    for (const badId of ['src-unverified-sum', 'src-legacy-sum', 'src-unread-status', 'src-unread-scope', 'src-excluded']) {
+      writeFileSync(manifestPath, JSON.stringify({
+        contract_version: 'diagram-manifest/1.0.0',
+        renderer: { name: 'pele', version: '1.6.0' },
+        theme: { preset: 'paper' },
+        diagrams: [{
+          asset_id: 'asset-flow',
+          page_number: 1,
+          source_id: badId,
+          intent: '测试拦截',
+          syntax: 'mermaid',
+          source: 'flowchart TD\n  A[测试节点]',
+          output: 'assets/flow.svg',
+          rendered_sha256: svgHash,
+          visual_check: { status: 'passed', method: 'eye', notes: 'ok' },
+        }],
+      }, null, 2));
+
+      const res = runCheck([copyPath, '--manifest', manifestPath, '--assets', assetsPath, '--final']);
+      assert.equal(res.status, 1, `check.mjs --final must reject diagram bound to ${badId}, got status=${res.status}`);
+      const out = JSON.parse(res.stdout);
+      assert.equal(out.valid, false);
+      assert.equal(out.errors.length >= 1, true, `expected error for ${badId}`);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

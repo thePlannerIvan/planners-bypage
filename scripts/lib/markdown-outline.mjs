@@ -5,8 +5,8 @@
  * `###`–`######` 小节、列表、图片、表格、代码块围栏与页末连续 `>` 出处，
  * 不写入也不依赖磁盘块锚点（同时兼容读取过渡期行尾旧锚点）。
  */
-import { existsSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 
 export const VERSION = 'planners-doc/2';
 
@@ -158,6 +158,12 @@ export function parseYamlScalar(raw) {
     return { ok: false };
   }
 
+  if (trimmed.startsWith('#')) return { ok: true, value: '' };
+  for (let i = 1; i < trimmed.length; i += 1) {
+    if (trimmed[i] === '#' && (trimmed[i - 1] === ' ' || trimmed[i - 1] === '\t')) {
+      return { ok: true, value: trimmed.slice(0, i).trimEnd() };
+    }
+  }
   return { ok: true, value: trimmed };
 }
 
@@ -589,6 +595,13 @@ export function parseMarkdownOutline(raw, options = {}) {
   }
 
   if (docDir && checkImages) {
+    const rootDir = resolve(docDir);
+    let realRoot = null;
+    try {
+      realRoot = realpathSync(rootDir);
+    } catch {
+      realRoot = null;
+    }
     for (const block of state.blocks) {
       if (block.type === 'code') continue;
       const probeRaw = stripInlineCode(block.raw);
@@ -599,7 +612,7 @@ export function parseMarkdownOutline(raw, options = {}) {
         seenImages.add(target);
         const lineOffset = (probeRaw.slice(0, match.index).match(/\n/g) ?? []).length;
         const line = block.startLine + lineOffset;
-        if (/^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/|\/)/.test(target)) {
+        if (/^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/|\/|\\|~)/.test(target)) {
           pushError('image_not_relative', `图片必须用相对路径，实际是 ${JSON.stringify(target)}`, {
             line,
             page: pageLabel(block.page),
@@ -607,7 +620,15 @@ export function parseMarkdownOutline(raw, options = {}) {
           });
           continue;
         }
-        const absolute = resolve(docDir, target);
+        const absolute = resolve(rootDir, target);
+        if (!absolute.startsWith(rootDir + sep)) {
+          pushError('image_outside_doc_dir', `图片相对路径不得越出文档所在目录：${target}`, {
+            line,
+            page: pageLabel(block.page),
+            block: blockLabel(block),
+          });
+          continue;
+        }
         if (!existsSync(absolute)) {
           pushError('image_missing', `图片不存在：${target}（解析为 ${absolute}）`, {
             line,
@@ -620,6 +641,20 @@ export function parseMarkdownOutline(raw, options = {}) {
             page: pageLabel(block.page),
             block: blockLabel(block),
           });
+        } else if (realRoot) {
+          let realFile = null;
+          try {
+            realFile = realpathSync(absolute);
+          } catch {
+            realFile = null;
+          }
+          if (!realFile || !realFile.startsWith(realRoot + sep)) {
+            pushError('image_outside_doc_dir', `图片路径通过符号链接越出文档所在目录：${target}`, {
+              line,
+              page: pageLabel(block.page),
+              block: blockLabel(block),
+            });
+          }
         }
       }
     }

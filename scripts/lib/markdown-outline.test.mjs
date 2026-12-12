@@ -1,9 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { imageReferences, parseMarkdownOutline } from './markdown-outline.mjs';
+import { join, resolve } from 'node:path';
+import { imageReferences, parseMarkdownOutline, parseYamlScalar, stripInlineCode } from './markdown-outline.mjs';
 
 test('strips BOM and parses quoted/escaped YAML frontmatter', () => {
   const md = [
@@ -155,5 +155,80 @@ test('checks relative image paths when docDir and checkImages are enabled', () =
     assert.equal(parsed.errors.filter((e) => e.line && e.message.includes('ok.png')).length, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('shared parity: multi-backtick inline code, unquoted YAML # comments, and docDir image confinement', () => {
+  // 1) Balanced multi-backtick inline code masks embedded single backticks, anchors, and image syntax
+  const masked = stripInlineCode('前缀 ``code with ` inside and ![fake](../out.png) <!-- b:123456 -->`` 后缀');
+  assert.equal(masked.includes('![fake]'), false);
+  assert.equal(masked.includes('<!-- b:123456 -->'), false);
+  assert.equal(masked.startsWith('前缀 '), true);
+  assert.equal(masked.endsWith(' 后缀'), true);
+
+  // 2) Unquoted YAML frontmatter scalar strips trailing whitespace-preceded # comments,
+  //    while preserving # inside quotes and # without preceding whitespace (e.g. URL fragments / Brand#1)
+  assert.deepEqual(parseYamlScalar('planners-doc/2 # 契约注释'), { ok: true, value: 'planners-doc/2' });
+  assert.deepEqual(parseYamlScalar('Brand#1 https://demyth.info/deck#p2 # 尾部注释'), {
+    ok: true,
+    value: 'Brand#1 https://demyth.info/deck#p2',
+  });
+  assert.deepEqual(parseYamlScalar('"Quoted # Inside" # after quote'), { ok: true, value: 'Quoted # Inside' });
+  assert.deepEqual(parseYamlScalar("'Single # Inside' # after quote"), { ok: true, value: 'Single # Inside' });
+
+  // 3) Full parseMarkdownOutline integration: frontmatter comments + multi-backtick anchor/image masking + ../ confinement
+  const outer = mkdtempSync(join(tmpdir(), 'outline-confine-'));
+  try {
+    const docDir = join(outer, 'doc');
+    mkdirSync(join(docDir, 'assets'), { recursive: true });
+    writeFileSync(join(docDir, 'assets', 'in-dir.svg'), '<svg/>');
+    writeFileSync(join(outer, 'outside.png'), 'outside');
+    symlinkSync(join(outer, 'outside.png'), join(docDir, 'assets', 'symlink-out.png'));
+
+    const md = [
+      '---',
+      'contract: planners-doc/2 # inline comment on contract',
+      'doc: by-page # inline comment on doc',
+      'project: Brand#1 提案 # inline comment on project',
+      '---',
+      '',
+      '# 一、章 ``<!-- b:111111 --> ` 保留``',
+      '',
+      '## 页一',
+      '',
+      '### 正文',
+      '',
+      '行内双反引号 ``![假越界](../outside.png) ` 样例`` 不触发图检。',
+      '',
+      '![目录内合法](./assets/in-dir.svg)',
+      '![越界相对路径](../outside.png)',
+      '![软链越界](assets/symlink-out.png)',
+      '',
+      '> 来源：调研报告 P01（2026-11）。',
+    ].join('\n');
+
+    const parsed = parseMarkdownOutline(md, { docDir, checkImages: true, expectedDoc: 'by-page' });
+    assert.equal(parsed.front.contract, 'planners-doc/2');
+    assert.equal(parsed.front.doc, 'by-page');
+    assert.equal(parsed.front.project, 'Brand#1 提案');
+    assert.equal(parsed.chapters[0].title, '一、章 ``<!-- b:111111 --> ` 保留``');
+    assert.equal(parsed.chapters[0].block.anchor, undefined);
+
+    const imgErrors = parsed.errors.filter((e) => e.code === 'image_outside_doc_dir');
+    assert.equal(imgErrors.length, 2, `expected 2 image_outside_doc_dir errors (../ + symlink), got ${JSON.stringify(parsed.errors)}`);
+    assert.equal(parsed.errors.some((e) => e.message.includes('in-dir.svg')), false);
+  } finally {
+    rmSync(outer, { recursive: true, force: true });
+  }
+
+  // 4) When sibling planners-proposal repo is present in workspace, markdown-outline.mjs stays byte-identical
+  const siblingPath = resolve(import.meta.dirname, '../../../planners-proposal/scripts/lib/markdown-outline.mjs');
+  const selfPath = resolve(import.meta.dirname, './markdown-outline.mjs');
+  if (existsSync(siblingPath)) {
+    assert.equal(
+      readFileSync(selfPath, 'utf8'),
+      readFileSync(siblingPath, 'utf8'),
+      'planners-bypage and planners-proposal markdown-outline.mjs must remain byte-identical',
+    );
   }
 });

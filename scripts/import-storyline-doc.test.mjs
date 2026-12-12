@@ -242,3 +242,60 @@ test('import-storyline-doc.mjs removes .candidate temp file on error', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('import-storyline-doc.mjs supports README positional usage (defaulting output to sibling by-page.md) and rejects unknown flags on stderr', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'import-cli-contract-'));
+  try {
+    const plannersDir = join(dir, '.planners');
+    mkdirSync(plannersDir, { recursive: true });
+    const storyline = join(plannersDir, 'storyline.md');
+    writeFileSync(storyline, [
+      '---',
+      'contract: planners-doc/2',
+      'doc: storyline',
+      'project: CLI 参数契约对齐',
+      '---',
+      '',
+      '# 一、核心章',
+      '',
+      '## 核心页',
+      '',
+      '主张：位置参数与显式开关用法一致。',
+      '',
+      '- 支撑一',
+      '',
+      '> 来源：调研报告 P01（2026-11）。',
+    ].join('\n'));
+
+    // 1) Unknown --* or -* flags must exit non-zero (2) with stderr diagnostic and zero stdout
+    for (const badArgs of [
+      ['--storyline', storyline, '--output', join(plannersDir, 'never.md'), '--bogus'],
+      ['--unknown=1', storyline],
+      ['-x', storyline],
+      [storyline, '--storyline', storyline],
+    ]) {
+      const bad = runImporter(badArgs);
+      assert.equal(bad.status, 2, `args ${JSON.stringify(badArgs)} must exit 2, got ${bad.status}`);
+      assert.equal(bad.stdout, '', `args ${JSON.stringify(badArgs)} must NOT write to stdout`);
+      assert.notEqual(bad.stderr.trim(), '', `args ${JSON.stringify(badArgs)} must emit stderr diagnostic`);
+    }
+    assert.equal(existsSync(join(plannersDir, 'never.md')), false);
+
+    // 2) Single positional arg (as shown in README.md) defaults output to sibling by-page.md
+    const posRes = runImporter([storyline]);
+    assert.equal(posRes.status, 0, posRes.stdout + posRes.stderr);
+    const defaultByPage = join(plannersDir, 'by-page.md');
+    assert.equal(existsSync(defaultByPage), true, 'default sibling by-page.md must be created');
+    const posJson = JSON.parse(posRes.stdout);
+    assert.equal(posJson.output, defaultByPage);
+    assert.equal(posJson.valid, true);
+
+    // 3) Two positional args (<storyline.md> <output.md>) also supported cleanly
+    const customOut = join(dir, 'custom-by-page.md');
+    const twoPosRes = runImporter([storyline, customOut]);
+    assert.equal(twoPosRes.status, 0, twoPosRes.stdout + twoPosRes.stderr);
+    assert.equal(existsSync(customOut), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

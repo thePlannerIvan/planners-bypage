@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -184,6 +184,202 @@ test('render-diagrams.mjs creates and syncs by-page.assets.json with matching al
 
     const check2 = spawnSync(process.execPath, [CHECK, copyPath, '--assets', assetsPath, '--manifest', manifestPath], { encoding: 'utf8' });
     assert.equal(check2.status, 0, `check.mjs must pass after re-render lineage update: ${check2.stdout}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('render-diagrams.mjs rejects unverified_summary, legacy summary, unread, and excluded sources in source-index.json', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'render-ineligible-source-'));
+  try {
+    const sourceIndexPath = join(dir, 'source-index.json');
+    const manifestPath = join(dir, 'diagram-manifest.json');
+    writeFileSync(sourceIndexPath, JSON.stringify({
+      contract_version: 'source-index/3.0.0',
+      source_root: '.',
+      sources: [
+        {
+          source_id: 'src-unverified-sum',
+          origin: { path: 'sum.md', sha256: 'a'.repeat(64), bytes: 10 },
+          kind: 'document',
+          provenance: 'unverified_summary',
+          role: '无原件摘要',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        },
+        {
+          source_id: 'src-legacy-sum',
+          origin: { path: 'legacy-sum.md', sha256: 'a'.repeat(64), bytes: 10 },
+          kind: 'document',
+          provenance: 'summary',
+          role: '旧版摘要',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
+        },
+        {
+          source_id: 'src-unread-status',
+          origin: { path: 'unread.pdf', sha256: null },
+          kind: 'document',
+          role: '未读材料',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'unread', read_scope: null, reason: '未核读', impact_if_incomplete: '不可引用', counts: null },
+        },
+        {
+          source_id: 'src-unread-scope',
+          origin: { path: 'unread-scope.md', sha256: 'a'.repeat(64), bytes: 10 },
+          kind: 'document',
+          provenance: 'source',
+          role: 'read_scope 标记未读',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'partial', read_scope: 'unread', reason: '未核读', impact_if_incomplete: '不可引用', counts: null },
+        },
+        {
+          source_id: 'src-excluded',
+          origin: { path: 'excluded.md', sha256: null },
+          kind: 'document',
+          provenance: 'source',
+          role: '已排除材料',
+          audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+          coverage: { status: 'excluded', read_scope: null, reason: '超出范围', impact_if_incomplete: '不纳入结论', counts: null },
+        },
+      ],
+      blind_spots: [],
+    }, null, 2));
+
+    for (const badId of ['src-unverified-sum', 'src-legacy-sum', 'src-unread-status', 'src-unread-scope', 'src-excluded']) {
+      writeFileSync(manifestPath, JSON.stringify({
+        contract_version: 'diagram-manifest/1.0.0',
+        renderer: { name: 'pele', version: '1.6.0' },
+        theme: { preset: 'paper' },
+        diagrams: [{
+          asset_id: 'asset-bad-src',
+          page_number: 1,
+          source_id: badId,
+          intent: `非法来源 ${badId}`,
+          syntax: 'mermaid',
+          source: 'flowchart TD\n  A[甲] --> B[乙]',
+          output: 'assets/bad.svg',
+          rendered_sha256: '0'.repeat(64),
+          visual_check: { status: 'pending', method: '', notes: '' },
+        }],
+      }, null, 2));
+
+      const res = runRender(['--manifest', manifestPath]);
+      assert.equal(res.status, 1, `diagram binding to ${badId} must fail with status 1, got ${res.status}: ${res.stdout}`);
+      const out = JSON.parse(res.stdout);
+      assert.equal(out.valid, false);
+      assert.equal(out.errors.length >= 1, true, `expected error for ${badId}`);
+      assert.equal(existsSync(join(dir, 'assets', 'bad.svg')), false, `must NOT write SVG for ineligible ${badId}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('render-diagrams.mjs confines diagram.output inside manifestDir (blocks ../, external absolute paths, and symlink escapes)', () => {
+  const outer = mkdtempSync(join(tmpdir(), 'render-confine-'));
+  try {
+    const workDir = join(outer, 'project');
+    const outsideDir = join(outer, 'outside');
+    mkdirSync(join(workDir, 'assets'), { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+
+    const outsideVictim = join(outsideDir, 'victim.svg');
+    writeFileSync(outsideVictim, 'ORIGINAL_VICTIM');
+    symlinkSync(outsideDir, join(workDir, 'escape-dir'), 'dir');
+    symlinkSync(outsideVictim, join(workDir, 'assets', 'victim-link.svg'));
+    symlinkSync(join(outsideDir, 'dangling-target.svg'), join(workDir, 'assets', 'dangling-link.svg'));
+
+    const manifestPath = join(workDir, 'diagram-manifest.json');
+    const badOutputs = [
+      ['relative ../ traversal', '../outside/traversal.svg', join(outsideDir, 'traversal.svg')],
+      ['absolute path outside manifestDir', join(outsideDir, 'abs.svg'), join(outsideDir, 'abs.svg')],
+      ['symlinked parent directory escape', 'escape-dir/via-dir-link.svg', join(outsideDir, 'via-dir-link.svg')],
+      ['symlinked existing output file escape', 'assets/victim-link.svg', outsideVictim],
+      ['dangling symlink output file escape', 'assets/dangling-link.svg', join(outsideDir, 'dangling-target.svg')],
+    ];
+
+    for (const [label, badOutput, targetOnDisk] of badOutputs) {
+      writeFileSync(manifestPath, JSON.stringify({
+        contract_version: 'diagram-manifest/1.0.0',
+        renderer: { name: 'pele', version: '1.6.0' },
+        theme: { preset: 'paper' },
+        diagrams: [{
+          asset_id: 'asset-escape',
+          page_number: 1,
+          source_id: 'src-1',
+          intent: label,
+          syntax: 'mermaid',
+          source: 'flowchart TD\n  A[甲] --> B[乙]',
+          output: badOutput,
+          rendered_sha256: '0'.repeat(64),
+          visual_check: { status: 'passed', method: 'eye', notes: 'ok' },
+        }],
+      }, null, 2));
+
+      const res = runRender(['--manifest', manifestPath]);
+      assert.equal(res.status, 1, `${label} must be rejected before writing: ${res.stdout}\n${res.stderr}`);
+      const out = JSON.parse(res.stdout);
+      assert.equal(out.valid, false, `${label} must report valid=false`);
+      if (targetOnDisk === outsideVictim) {
+        assert.equal(readFileSync(outsideVictim, 'utf8'), 'ORIGINAL_VICTIM', 'existing victim via symlink must remain untouched');
+      } else {
+        assert.equal(existsSync(targetOnDisk), false, `${label} must NOT create ${targetOnDisk}`);
+      }
+
+      const chk = spawnSync(process.execPath, [CHECK, '--manifest', manifestPath], { encoding: 'utf8' });
+      assert.equal(chk.status, 1, `check.mjs must also reject ${label}`);
+    }
+  } finally {
+    rmSync(outer, { recursive: true, force: true });
+  }
+});
+
+test('render-diagrams.mjs and check.mjs --check-render normalize CRLF code fences identically, and CLI arg errors go to stderr', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'render-crlf-stderr-'));
+  try {
+    // 1) CLI argument / missing manifest errors must write to stderr (never stdout) and exit 2
+    for (const badArgs of [['--unknown-flag'], [], ['--manifest', join(dir, 'missing.json')]]) {
+      const bad = runRender(badArgs);
+      assert.equal(bad.status, 2, `args ${JSON.stringify(badArgs)} must exit 2`);
+      assert.equal(bad.stdout, '', `args ${JSON.stringify(badArgs)} must NOT write to stdout, got: ${bad.stdout}`);
+      assert.notEqual(bad.stderr.trim(), '', `args ${JSON.stringify(badArgs)} must write diagnostic to stderr`);
+    }
+
+    // 2) CRLF code fences in diagram.source must render and pass check.mjs --final --check-render identically
+    const manifestPath = join(dir, 'diagram-manifest.json');
+    writeFileSync(manifestPath, JSON.stringify({
+      contract_version: 'diagram-manifest/1.0.0',
+      renderer: { name: 'pele', version: '1.6.0' },
+      theme: { preset: 'paper' },
+      diagrams: [{
+        asset_id: 'asset-crlf',
+        page_number: 1,
+        source_id: 'src-crlf',
+        intent: 'CRLF 围栏一致性',
+        syntax: 'mermaid',
+        source: '```mermaid\r\nflowchart TD\r\n  A[跨平台换行] --> B[零漂移]\r\n```',
+        output: 'assets/crlf.svg',
+        rendered_sha256: '0'.repeat(64),
+        visual_check: { status: 'pending', method: '', notes: '' },
+      }],
+    }, null, 2));
+
+    const rendered = runRender(['--manifest', manifestPath]);
+    if (rendered.status !== 0) {
+      const parsedErr = JSON.parse(rendered.stdout);
+      if (parsedErr.errors?.some((e) => ['renderer_unavailable', 'install'].includes(e.code))) {
+        return;
+      }
+      assert.fail(`CRLF render failed: ${rendered.stdout}\n${rendered.stderr}`);
+    }
+
+    const updated = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    updated.diagrams[0].visual_check = { status: 'passed', method: 'eye', notes: 'CRLF ok' };
+    writeFileSync(manifestPath, JSON.stringify(updated, null, 2));
+
+    const checkRes = spawnSync(process.execPath, [CHECK, '--manifest', manifestPath, '--final', '--check-render'], { encoding: 'utf8' });
+    assert.equal(checkRes.status, 0, `check.mjs --check-render must match CRLF-fenced render without render_drift: ${checkRes.stdout}\n${checkRes.stderr}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

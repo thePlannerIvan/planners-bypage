@@ -3,53 +3,35 @@
  * Proposal → Bypage 的文档交接：进程内完整校验 `.planners/storyline.md` 后，
  * 生成纯无锚点 `by-page.md` 骨架。
  *
- * 用法：node import-storyline-doc.mjs --storyline <storyline.md> --output <by-page.md> [--help]
+ * 用法：
+ *   node import-storyline-doc.mjs --storyline <storyline.md> [--output <by-page.md>] [--help]
+ *   node import-storyline-doc.mjs <storyline.md> [<by-page.md>] [--help]
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { parseCliArgs } from './lib/cli-utils.mjs';
 import { parseMarkdownOutline, VERSION } from './lib/markdown-outline.mjs';
 
 const CLAIM_RE = /^主张[：:]/;
 const SECTIONS = ['正文', '口播', '制作'];
 
+const USAGE_LINE = '用法：node import-storyline-doc.mjs --storyline <storyline.md> [--output <by-page.md>]（或 <storyline.md> [<by-page.md>]）';
+
 const HELP_TEXT = `用法：
-  node import-storyline-doc.mjs --storyline <storyline.md> --output <by-page.md>
+  node import-storyline-doc.mjs --storyline <storyline.md> [--output <by-page.md>]
+  node import-storyline-doc.mjs <storyline.md> [<by-page.md>]
   node import-storyline-doc.mjs --help
 
 参数：
-  --storyline <path>   已通过 Proposal 校验的 storyline.md（planners-doc/2，doc: storyline）
-  --output <path>      输出的 by-page.md 路径（已有时不覆盖）
-  -h, --help           显示本帮助信息并退出
+  <storyline.md>, --storyline <path>   已通过 Proposal 校验的 storyline.md（planners-doc/2，doc: storyline）
+  [<by-page.md>], --output <path>      输出的 by-page.md 路径（缺省写入 storyline 同目录下的 by-page.md；已有时不覆盖）
+  -h, --help                           显示本帮助信息并退出
 
 退出码：
   0  交接成功
   1  Storyline 校验未通过或输出冲突
   2  用法或文件错误
 `;
-
-function parseArgs(argv) {
-  const out = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index];
-    if (token === '--help' || token === '-h') {
-      out['--help'] = true;
-      continue;
-    }
-    if (!token?.startsWith('--')) continue;
-    const eq = token.indexOf('=');
-    if (eq >= 0) {
-      out[token.slice(0, eq)] = token.slice(eq + 1);
-      continue;
-    }
-    const next = argv[index + 1];
-    if (next === undefined || next.startsWith('--')) out[token] = true;
-    else {
-      out[token] = next;
-      index += 1;
-    }
-  }
-  return out;
-}
 
 /** 对称序列化 YAML 标量，确保引号、反斜杠、冒号、井号与换行可无损往返解析。 */
 function formatFrontScalar(value) {
@@ -177,18 +159,41 @@ function extractPageBody(page) {
   return { rawClaim, bodyBlocks, supportsCount, sources };
 }
 
-const args = parseArgs(process.argv.slice(2));
-if (args['--help']) {
+const parsedArgs = parseCliArgs(process.argv.slice(2), {
+  valueFlags: new Set(['--storyline', '--output']),
+  boolFlags: new Set(['--help', '-h']),
+  collectPositionals: true,
+});
+if (!parsedArgs.ok) {
+  console.error(`${parsedArgs.error}\n${USAGE_LINE}`);
+  process.exit(2);
+}
+const { flags, positionals } = parsedArgs;
+if (flags['--help'] || flags['-h']) {
   process.stdout.write(HELP_TEXT);
   process.exit(0);
 }
-if (!args['--storyline'] || !args['--output']) {
-  console.error('用法：node import-storyline-doc.mjs --storyline <storyline.md> --output <by-page.md>');
+if (positionals.length > 2) {
+  console.error(`多余的位置参数：${positionals.slice(2).join(' ')}\n${USAGE_LINE}`);
+  process.exit(2);
+}
+if (positionals.length >= 1 && flags['--storyline']) {
+  console.error(`不能同时指定位置参数与 --storyline\n${USAGE_LINE}`);
+  process.exit(2);
+}
+if (positionals.length >= 2 && flags['--output']) {
+  console.error(`不能同时指定第二个位置参数与 --output\n${USAGE_LINE}`);
+  process.exit(2);
+}
+const storylineArg = flags['--storyline'] || positionals[0] || null;
+const outputArg = flags['--output'] || positionals[1] || null;
+if (!storylineArg) {
+  console.error(USAGE_LINE);
   process.exit(2);
 }
 
-const storylinePath = resolve(args['--storyline']);
-const outputPath = resolve(args['--output']);
+const storylinePath = resolve(storylineArg);
+const outputPath = outputArg ? resolve(outputArg) : join(dirname(storylinePath), 'by-page.md');
 if (!existsSync(storylinePath) || !statSync(storylinePath).isFile()) {
   console.error(`找不到 Storyline：${storylinePath}`);
   process.exit(2);

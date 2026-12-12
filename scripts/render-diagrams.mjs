@@ -19,8 +19,9 @@ import {
   loadPele,
   parseCopyPages,
   renderDiagram,
+  stripMermaidCodeFence,
 } from './lib/diagram-render.mjs';
-import { validateDiagramHeader } from './lib/diagram-validate.mjs';
+import { checkDiagramSourceId, resolveDiagramOutputPath, validateDiagramHeader } from './lib/diagram-validate.mjs';
 import { ASSET_CONTRACT } from './lib/doc-assets.mjs';
 import { imageReferences, parseMarkdownOutline } from './lib/markdown-outline.mjs';
 
@@ -104,7 +105,7 @@ async function main() {
     collectPositionals: false,
   });
   if (!parsedArgs.ok) {
-    process.stdout.write(`${JSON.stringify({ valid: false, errors: [{ code: 'arg_error', message: parsedArgs.error }] })}\n`);
+    process.stderr.write(`${parsedArgs.error}\n用法：render-diagrams.mjs --manifest <diagram-manifest.json> [--assets <by-page.assets.json>] [--copy <by-page.md>] [--source-index <source-index.json>] [--check] [--help]\n`);
     process.exit(2);
   }
   const { flags } = parsedArgs;
@@ -121,14 +122,11 @@ async function main() {
   const check = flags['--check'] === true;
   const manifestPath = flags['--manifest'] ? resolve(flags['--manifest']) : null;
   if (!manifestPath) {
-    process.stdout.write(`${JSON.stringify({
-      valid: false,
-      errors: [{ code: 'arg_error', message: '用法：render-diagrams.mjs --manifest <diagram-manifest.json> [--assets <by-page.assets.json>] [--copy <by-page.md>] [--source-index <source-index.json>] [--check]' }],
-    })}\n`);
+    process.stderr.write('用法：render-diagrams.mjs --manifest <diagram-manifest.json> [--assets <by-page.assets.json>] [--copy <by-page.md>] [--source-index <source-index.json>] [--check]\n');
     process.exit(2);
   }
   if (!existsSync(manifestPath) || !statSync(manifestPath).isFile()) {
-    process.stdout.write(`${JSON.stringify({ valid: false, errors: [{ code: 'file_error', message: `找不到图表清单：${manifestPath}` }] })}\n`);
+    process.stderr.write(`找不到图表清单：${manifestPath}\n`);
     process.exit(2);
   }
 
@@ -141,7 +139,7 @@ async function main() {
   try {
     doc = JSON.parse(readFileSync(manifestPath, 'utf8'));
   } catch (error) {
-    process.stdout.write(`${JSON.stringify({ valid: false, errors: [{ code: 'parse_error', message: error.message }] })}\n`);
+    process.stderr.write(`图表清单不是合法 JSON：${error.message}\n`);
     process.exit(2);
   }
 
@@ -160,6 +158,7 @@ async function main() {
     errors.push({ code: sourceRes.code, message: sourceRes.message });
   }
   const sourceIds = sourceRes.sourceIds;
+  const ineligibleSources = sourceRes.ineligibleSources;
 
   // 校验或准备 doc-assets/1 清单（传了 --assets 但不存在时，校验通过后自动创建）
   const assetsPath = flags['--assets'] ? resolve(flags['--assets']) : null;
@@ -221,25 +220,15 @@ async function main() {
     if (diagram.syntax !== 'mermaid') {
       errors.push({ code: 'syntax', asset_id: label, message: 'syntax 目前只支持 mermaid' });
     }
-    const sid = String(diagram.source_id || '').trim();
-    if (!sid) {
-      errors.push({
-        code: 'source_id_required',
-        asset_id: label,
-        message: '图必须声明 source_id（图内事实来自哪条来源），否则等于开了核查后门',
-      });
-    } else if (sourceIds && !sourceIds.has(sid)) {
-      errors.push({
-        code: 'asset_source_id_unknown',
-        asset_id: label,
-        message: `source_id「${sid}」在 source-index.json 中不存在`,
-      });
-    }
+    checkDiagramSourceId(diagram, label, sourceIds, ineligibleSources, errors, {
+      missingCode: 'source_id_required',
+    });
     if (!diagram.source || !String(diagram.source).trim()) {
       errors.push({ code: 'source_empty', asset_id: label, message: '缺少 Mermaid 文字源' });
     }
-    if (!diagram.output) {
-      errors.push({ code: 'output_missing', asset_id: label, message: '缺少 output 路径' });
+    const outCheck = resolveDiagramOutputPath(manifestDir, diagram.output);
+    if (!outCheck.ok) {
+      errors.push({ code: outCheck.code, asset_id: label, message: outCheck.message });
     }
     validateDiagramOptions(diagram.options, label, errors);
   }
@@ -262,8 +251,8 @@ async function main() {
   // 全量在内存渲染，全部成功才写盘
   const planned = [];
   for (const diagram of diagrams) {
-    const outputAbs = resolve(manifestDir, diagram.output);
-    const source = String(diagram.source).replace(/^\s*```[a-zA-Z]*\r?\n/, '').replace(/\r?\n```\s*$/, '');
+    const outputAbs = resolveDiagramOutputPath(manifestDir, diagram.output).outputAbs;
+    const source = stripMermaidCodeFence(diagram.source);
     let result;
     try {
       result = renderDiagram(pele, { source, options: diagram.options || {}, theme });

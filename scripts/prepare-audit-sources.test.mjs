@@ -421,3 +421,100 @@ test('prepare-audit-sources.mjs preserves verified_analysis entries (including P
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('prepare-audit-sources.mjs recomputes SHA-256 on same-byte text/table edits and --force, and reports only unrecorded needs_blind_spots', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'prep-samebyte-blindspots-'));
+  try {
+    mkdirSync(join(dir, 'sources'), { recursive: true });
+    const mdPath = join(dir, 'sources', 'metrics.md');
+    const csvPath = join(dir, 'sources', 'table.csv');
+    const binPath = join(dir, 'sources', 'clip.mp4');
+    const partialOkPath = join(dir, 'sources', 'partial-ok.md');
+    const partialMissingPath = join(dir, 'sources', 'partial-missing.md');
+
+    writeFileSync(mdPath, '核心留存率 65%\n');
+    writeFileSync(csvPath, 'metric,val\nretention,65\n');
+    writeFileSync(binPath, 'AAAA_1234_MP4');
+    writeFileSync(partialOkPath, '# Partial With Blind Spot\n');
+
+    const indexPath = join(dir, 'source-index.json');
+    const runFC = (args) => {
+      const r = spawnSync(process.execPath, [FACT_CHECK, ...args], { encoding: 'utf8' });
+      assert.equal(r.status, 0, `fact-check ${args.join(' ')} failed:\n${r.stdout}\n${r.stderr}`);
+      return JSON.parse(r.stdout);
+    };
+
+    runFC(['ledger', 'init', indexPath, '--source-root', 'sources']);
+    runFC(['ledger', 'register', indexPath, '--id', 'src-md', '--path', 'metrics.md', '--kind', 'document', '--role', '主文档', '--provenance', 'source']);
+    runFC(['ledger', 'register', indexPath, '--id', 'src-csv', '--path', 'table.csv', '--kind', 'workbook', '--role', '数据底表', '--provenance', 'source']);
+    runFC(['ledger', 'register', indexPath, '--id', 'src-bin', '--path', 'clip.mp4', '--kind', 'media', '--role', '媒体片段', '--provenance', 'source']);
+    runFC([
+      'ledger', 'register', indexPath,
+      '--id', 'src-partial-ok',
+      '--path', 'partial-ok.md',
+      '--kind', 'document',
+      '--role', '局部已登记盲区',
+      '--provenance', 'source',
+      '--coverage', 'partial',
+      '--read-scope', '第 1 章',
+      '--gap-scope', '第 2 章未读',
+      '--reason', '分批阅读',
+      '--impact', '第二章边界待核',
+      '--stamp',
+    ]);
+
+    const oldMdSha = sha256(readFileSync(mdPath));
+    const oldCsvSha = sha256(readFileSync(csvPath));
+
+    // Same-byte-length edits to text (.md) and table (.csv) files!
+    writeFileSync(mdPath, '核心留存率 85%\n');
+    writeFileSync(csvPath, 'metric,val\nretention,85\n');
+    assert.equal(readFileSync(mdPath).length, Buffer.from('核心留存率 65%\n').length);
+    assert.equal(readFileSync(csvPath).length, Buffer.from('metric,val\nretention,65\n').length);
+
+    const res1 = runPrepare(['--source-index', indexPath]);
+    assert.equal(res1.status, 0, res1.stdout + res1.stderr);
+    const out1 = JSON.parse(res1.stdout);
+    assert.equal(out1.changed, true, 'same-byte text/table edits MUST trigger hash refresh');
+    assert.deepEqual(out1.needs_blind_spots, [], 'src-partial-ok already has blind_spots recorded so needs_blind_spots must be []');
+
+    const updated1 = JSON.parse(readFileSync(indexPath, 'utf8'));
+    assert.notEqual(updated1.sources.find((s) => s.source_id === 'src-md').origin.sha256, oldMdSha);
+    assert.equal(updated1.sources.find((s) => s.source_id === 'src-md').origin.sha256, sha256(readFileSync(mdPath)));
+    assert.notEqual(updated1.sources.find((s) => s.source_id === 'src-csv').origin.sha256, oldCsvSha);
+    assert.equal(updated1.sources.find((s) => s.source_id === 'src-csv').origin.sha256, sha256(readFileSync(csvPath)));
+    assert.equal(runFC(['ledger', 'validate', indexPath, '--strict-files']).valid, true);
+
+    // Same-byte-length edit to binary media file refreshed with --force
+    const oldBinSha = sha256(readFileSync(binPath));
+    writeFileSync(binPath, 'BBBB_5678_MP4');
+    assert.equal(readFileSync(binPath).length, Buffer.from('AAAA_1234_MP4').length);
+    const resForce = runPrepare(['--source-index', indexPath, '--force']);
+    assert.equal(resForce.status, 0, resForce.stdout + resForce.stderr);
+    const updatedForce = JSON.parse(readFileSync(indexPath, 'utf8'));
+    assert.notEqual(updatedForce.sources.find((s) => s.source_id === 'src-bin').origin.sha256, oldBinSha);
+    assert.equal(updatedForce.sources.find((s) => s.source_id === 'src-bin').origin.sha256, sha256(readFileSync(binPath)));
+
+    // Already-hashed partial source WITHOUT blind_spots entry is reported in needs_blind_spots
+    const pmBytes = Buffer.from('# Partial Missing Blind Spot\n');
+    writeFileSync(partialMissingPath, pmBytes);
+    const unstampedWithUnrecorded = JSON.parse(readFileSync(indexPath, 'utf8'));
+    unstampedWithUnrecorded.sources.push({
+      source_id: 'src-partial-missing',
+      origin: { path: 'partial-missing.md', sha256: sha256(pmBytes), bytes: pmBytes.length },
+      kind: 'document',
+      provenance: 'source',
+      role: '尚未登记盲区的局部材料',
+      audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
+      coverage: { status: 'partial', read_scope: '仅摘要节', reason: '节选', impact_if_incomplete: '其余章节未核', counts: null },
+    });
+    writeFileSync(indexPath, JSON.stringify(unstampedWithUnrecorded, null, 2));
+
+    const resNeeds = runPrepare(['--source-index', indexPath]);
+    assert.equal(resNeeds.status, 0, resNeeds.stdout + resNeeds.stderr);
+    const outNeeds = JSON.parse(resNeeds.stdout);
+    assert.deepEqual(outNeeds.needs_blind_spots, ['src-partial-missing']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

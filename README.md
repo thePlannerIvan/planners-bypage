@@ -104,7 +104,7 @@ npx skills add https://github.com/thePlannerIvan/planners-bypage --skill planner
 # 检查依赖模组解析（planners-note / planners-review-core / planners-fact-check）
 node scripts/lib/planners-modules.mjs --check
 
-# 导入 storyline.md 为 by-page.md 骨架
+# 导入 storyline.md 为同目录 by-page.md 骨架（亦支持显式 --storyline <in> --output <out>）
 node scripts/import-storyline-doc.mjs "<Project>/.planners/storyline.md"
 
 # 提取重点 PDF/Office 核查底稿（audit_companion）并更新 source-index.json

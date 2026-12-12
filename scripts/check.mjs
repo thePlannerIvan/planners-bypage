@@ -28,7 +28,7 @@ const HELP_TEXT = `用法：
   node scripts/check.mjs --help
 
 参数：
-  <by-page.md>              待校验的 By-page 工作稿（planners-doc/2，doc: by-page）
+  <by-page.md>              待校验的逐页正文纯净文档（planners-doc/2，doc: by-page）
   --copy <path>             显式指定 By-page 正文路径（等同位置参数）
   --assets <path>           显式指定同级 doc-assets/1 资产清单（即使零图也校验）
   --manifest <path>         可选：校验 diagram-manifest/1.0.0 示意图清单与 SVG 一致性
@@ -176,6 +176,7 @@ async function main() {
       copyPages,
       copyDir,
       sourceIds: sourceRes.sourceIds,
+      ineligibleSources: sourceRes.ineligibleSources,
       finalMode,
       checkRender,
       errors,

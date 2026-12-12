@@ -186,7 +186,7 @@ try {
     const orphanRes = gateRun(orphanAudit);
     assert(!orphanRes.valid && orphanRes.errors.some((e) => e.code === 'unmatched_number_unaccounted'),
       `漏交待孤儿数字 9999 必须被公共 gate 阻断：${JSON.stringify(orphanRes.errors)}`);
-    console.log('  ✓ 1.1.0 护栏：unverified_summary 引用、no_source 与漏交待孤儿数字均阻断');
+    console.log('  ✓ 1.1.0 门禁：unverified_summary 引用、no_source 与漏交待孤儿数字均阻断');
   }
 
   // ⑥ 统一标准原始字节 SHA-256 口径：任何磁盘字节变动（包括插入历史注释锚点或改字）立刻触发 artifact_changed

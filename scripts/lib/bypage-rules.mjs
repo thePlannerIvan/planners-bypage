@@ -9,8 +9,8 @@ import { TYPE_NAMES } from './markdown-outline.mjs';
 export const SECTIONS = ['正文', '口播', '制作'];
 export const REQUIRED_SECTIONS = ['正文'];
 
-const SOURCE_INDICATOR_RE = /(?:来源|出处|同上|资料|材料|报告|大纲|任务书|纪要|访谈|调研|数据|年报|官网|白皮书|笔记|文档|档案|source|ref|citation|`[^`]+`|https?:\/\/|[Pp]\.?\s*\d+|第\s*\d+\s*[页行节章段条]|议题[一二三四四五六七八九十\d]|(?:19|20)\d{2}[-/.年]\d{1,2}|·|\/[^\s]+\.[A-Za-z0-9]{1,8}|\.(?:md|markdown|pdf|docx?|xlsx?|csv|tsv|json|txt|html?|pptx?|png|jpg|jpeg|svg)\b)/i;
-const PRODUCTION_QUOTE_PREFIX_RE = /^>\s*(?:\[![A-Za-z0-9_-]+\]|(?:制作|排版|视觉|设计|风格|版式|画面|镜头|配图|字体|配色|注意|提示|备注|说明)(?:提示|备注|说明|要求|建议)?[：:])/;
+const SOURCE_INDICATOR_RE = /(?:来源|出处|同上|资料|材料|报告|大纲|任务书|纪要|访谈|调研|数据|年报|官网|白皮书|笔记|文档|档案|分析|台账|底表|语料|问卷|样本|文献|论文|财报|招股书|公告|统计|source|ref|citation|\b(?:src|va|ev)-[A-Za-z0-9._-]+|`[^`]+`|https?:\/\/|[Pp]\.?\s*\d+|第\s*\d+\s*[页行节章段条]|议题[一二三四四五六七八九十\d]|(?:19|20)\d{2}[-/.年]\d{1,2}|·|\/[^\s]+\.[A-Za-z0-9]{1,8}|\.(?:md|markdown|pdf|docx?|xlsx?|csv|tsv|json|txt|html?|pptx?|png|jpg|jpeg|svg)\b)/i;
+const PRODUCTION_QUOTE_PREFIX_RE = /^>\s*(?:\[![A-Za-z0-9_-]+\]|(?:\*{1,2}|_{1,2})?(?:制作|排版|视觉|设计|风格|版式|画面|镜头|配图|字体|配色|注意|提示|备注|说明)(?:提示|备注|说明|要求|建议)?(?:[：:](?:\*{1,2}|_{1,2})?|(?:\*{1,2}|_{1,2})(?:[：:\s]|$)))/;
 
 function isNonSourceProductionQuote(quoteBlock, prevBlock) {
   if (prevBlock && prevBlock.type !== 'quote' && prevBlock.endLine + 1 === quoteBlock.startLine) {
@@ -118,16 +118,11 @@ export function validateByPageRules(parsed, errors, warnings) {
       }
     }
 
-    const prodHeading = sectionBlocks.get('制作');
     let pageSources = page.sources ?? [];
-    if (prodHeading && pageSources.length > 0) {
+    if (pageSources.length > 0) {
       const kept = [];
       for (let idx = pageSources.length - 1; idx >= 0; idx -= 1) {
         const quote = pageSources[idx];
-        if (quote.startLine <= prodHeading.startLine) {
-          kept.unshift(quote);
-          continue;
-        }
         const blockPos = page.blocks.indexOf(quote);
         const prevBlock = blockPos > 0 ? page.blocks[blockPos - 1] : null;
         if (isNonSourceProductionQuote(quote, prevBlock)) {
