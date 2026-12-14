@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,7 +88,9 @@ test('planners-modules.mjs --help exits 0 and --check works directly and via sym
 
   const res = spawnSync(process.execPath, [RESOLVER_PATH, '--check'], { encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr || res.stdout);
+  assert.match(res.stdout, /✓ planners-note →/);
   assert.match(res.stdout, /✓ planners-fact-check →/);
+  assert.equal(res.stdout.includes('planners-review-core'), false, '--check must not require or print retired planners-review-core');
   assert.equal(res.stdout.includes('planners-source-index'), false);
 
   const linkDir = mkdtempSync(join(tmpdir(), 'pm-symlink-'));
@@ -97,8 +99,63 @@ test('planners-modules.mjs --help exits 0 and --check works directly and via sym
   symlinkSync(RESOLVER_PATH, symlinkPath);
   const symRes = spawnSync(process.execPath, [symlinkPath, '--check'], { encoding: 'utf8' });
   assert.equal(symRes.status, 0, symRes.stderr || symRes.stdout);
+  assert.match(symRes.stdout, /✓ planners-note →/);
   assert.match(symRes.stdout, /✓ planners-fact-check →/, 'symlinked --check must still execute and print resolution');
+  assert.equal(symRes.stdout.includes('planners-review-core'), false);
 
   const source = readFileSync(RESOLVER_PATH, 'utf8');
   assert.equal(source.includes('git clone'), false);
+});
+
+test('planners-modules.mjs --check requires only planners-note and planners-fact-check, treats planners-methods as optional, and omits planners-review-core', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'pm-check-isolated-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const modulesHome = join(root, 'modules-home');
+  const emptyInstall = join(root, 'empty-install');
+  const emptyHome = join(root, 'empty-home');
+  const isolatedAdapter = join(root, 'skill', 'scripts', 'lib', 'planners-modules.mjs');
+  mkdirSync(modulesHome, { recursive: true });
+  mkdirSync(emptyInstall, { recursive: true });
+  mkdirSync(emptyHome, { recursive: true });
+  mkdirSync(join(root, 'skill', 'scripts', 'lib'), { recursive: true });
+  copyFileSync(RESOLVER_PATH, isolatedAdapter);
+
+  const runIsolated = () => spawnSync(process.execPath, [isolatedAdapter, '--check'], {
+    encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH,
+      HOME: emptyHome,
+      USERPROFILE: emptyHome,
+      PLANNERS_MODULES_HOME: modulesHome,
+      PLANNERS_MODULES_INSTALL_DIR: emptyInstall,
+    },
+  });
+
+  // Missing both required modules -> exit 1
+  const missingBoth = runIsolated();
+  assert.equal(missingBoth.status, 1);
+  assert.match(missingBoth.stdout, /✗ planners-note：/);
+  assert.match(missingBoth.stdout, /✗ planners-fact-check：/);
+  assert.equal(missingBoth.stdout.includes('planners-review-core'), false);
+
+  // Present only planners-note and planners-fact-check (no planners-review-core, no planners-methods) -> exit 0
+  for (const mod of ['planners-note', 'planners-fact-check']) {
+    mkdirSync(join(modulesHome, mod), { recursive: true });
+    writeFileSync(join(modulesHome, mod, 'SKILL.md'), `# ${mod}\n`);
+  }
+  const reqOnly = runIsolated();
+  assert.equal(reqOnly.status, 0, reqOnly.stderr || reqOnly.stdout);
+  assert.match(reqOnly.stdout, /✓ planners-note →/);
+  assert.match(reqOnly.stdout, /✓ planners-fact-check →/);
+  assert.match(reqOnly.stdout, /- planners-methods（可选增强，未安装；按需跳过）/);
+  assert.equal(reqOnly.stdout.includes('planners-review-core'), false);
+
+  // Adding optional planners-methods -> reports optional module resolved
+  mkdirSync(join(modulesHome, 'planners-methods'), { recursive: true });
+  writeFileSync(join(modulesHome, 'planners-methods', 'SKILL.md'), '# planners-methods\n');
+  const withOpt = runIsolated();
+  assert.equal(withOpt.status, 0, withOpt.stderr || withOpt.stdout);
+  assert.match(withOpt.stdout, /✓ planners-methods（可选增强）→/);
+  assert.equal(withOpt.stdout.includes('planners-review-core'), false);
 });

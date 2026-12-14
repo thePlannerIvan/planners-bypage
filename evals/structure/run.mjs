@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,10 +8,214 @@ import { moduleScript, resolveModule } from '../../scripts/lib/planners-modules.
 
 const root = resolve(import.meta.dirname, '../..');
 const skill = readFileSync(join(root, 'SKILL.md'), 'utf8');
+
+// 1. SKILL.md 篇幅、来源识别与上下文指针卫生（不抄录兄弟 CLI 参数或硬编码兄弟契约版本号）
 assert(skill.includes('name: planners-bypage'), 'frontmatter 必须使用 planners-bypage');
-assert(skill.includes('planners-board'), '必须明确交给下游 PPT Skill');
-assert(skill.includes('planners-methods') && skill.includes('slide-copy'), '方法与文案表达由独立 Skill 提供');
-assert(skill.includes('methods.mjs list --applies-to bypage --optional --text'), 'SKILL 必须强提醒起稿前先拉取方法库目录');
+const skillLineCount = skill.trimEnd().split(/\r?\n/).length;
+assert(skillLineCount >= 40 && skillLineCount <= 60, `SKILL.md 应保持 40–60 行紧凑篇幅，实际 ${skillLineCount} 行`);
+assert(skill.includes('阿祖不看 TVC · [demyth.info](https://demyth.info)') && skill.includes('Lawyif@163.com'),
+  'SKILL 必须保留作者来源识别');
+assert(skill.includes('中途重入') && skill.includes('完成判据'), 'SKILL 必须包含中途重入与完成判据');
+
+for (const pointer of [
+  '.planners/storyline.md',
+  '.planners/by-page.md',
+  'project-memory.md',
+  'source-index.json',
+  'fact-audit.json',
+  'scripts/check.mjs',
+  'contracts/by-page.md',
+  'templates/by-page.md',
+  'references/architecture.md',
+  'references/content-handoff.md',
+  'references/source-reading.md',
+  'references/verification.md',
+  'planners-proposal',
+  'planners-board',
+  'planners-methods',
+  'slide-copy',
+  'planners-fact-check',
+  'Planners-note',
+  'Catalog-First',
+  '强提醒',
+  'expression',
+  '可选增强',
+  '不设门禁',
+  'audit_companion',
+  'verified_analysis',
+  'mermaid',
+  '独立核查上下文',
+]) {
+  assert(skill.includes(pointer), `SKILL.md 必须保留现行指针或核心术语：${pointer}`);
+}
+
+const playbook = skill.slice(skill.indexOf('## 执行路线'));
+const methodsIdx = playbook.indexOf('planners-methods');
+const slideCopyIdx = playbook.indexOf('slide-copy');
+assert(methodsIdx !== -1 && slideCopyIdx !== -1 && methodsIdx < slideCopyIdx,
+  'SKILL.md 的 Catalog-First 可选方法库强提醒必须位于 slide-copy 起稿之前');
+
+for (const forbidden of [
+  // 禁止抄录兄弟脚本入口、子命令参数与硬编码兄弟契约版本号
+  'fact-check.mjs',
+  'planners-note.mjs',
+  'methods.mjs',
+  'board.py',
+  'planners-modules.mjs',
+  '--applies-to',
+  '--optional',
+  '--strict-files',
+  '--session',
+  'tasks --take',
+  '--complete',
+  '--mermaid',
+  'validate-assets',
+  'source-index/2.1.0',
+  'source-index/3.0.0',
+  'source-index/4.0.0',
+  'fact-audit/1.0.0',
+  'fact-audit/1.1.0',
+  'fact-audit/2.0.0',
+  'fact-surface/2.0.0',
+  // 禁止残留 v2.0 与历史退役子系统/参数/术语
+  'import-storyline-doc',
+  'prepare-audit-sources',
+  'render-diagrams',
+  'diagram-manifest',
+  'diagram-lifecycle',
+  'by-page.assets.json',
+  'doc-assets/1',
+  'copy-style-profile',
+  'markdown-outline',
+  'pele',
+  'planners-review-core',
+  '--assets',
+  '--manifest',
+  '--final',
+  '--check-render',
+  'page_title',
+  'main_message',
+  'Page Content',
+  'asset-manifest',
+  'page-architecture',
+  'references/workbench.md',
+  'validate-bypage-doc.mjs',
+  'validate-diagrams.mjs',
+  'validate-fact-audit.mjs',
+  'validate-source-index.mjs',
+  'enumerate-surface.mjs',
+  'source-index.mjs',
+  'planners-modules-install',
+  'planners-doc-workbench',
+  'doc-workbench.mjs',
+  'export --clean',
+  'GOTCHAS.md',
+  'templates/source-index.json',
+  'planners-method-wiki',
+  'query-wiki.mjs',
+  'lint-wiki.mjs',
+]) {
+  assert(!skill.includes(forbidden), `SKILL.md 不得抄录兄弟参数/契约版本号或残留退役项：${forbidden}`);
+}
+
+// 2. 所有已退役子系统、旁路清单、冗余模板与死脚本必须彻底删除
+for (const deleted of [
+  'GOTCHAS.md',
+  'templates/source-index.json',
+  'templates/copy-style-profile.md',
+  'templates/diagram-manifest.json',
+  'contracts/diagram-manifest.schema.json',
+  'references/workbench.md',
+  'references/diagram-lifecycle.md',
+  'evals/diagrams',
+  'evals/diagrams/run.mjs',
+  'evals/fixtures/labbrand-by-page.assets.json',
+  'scripts/render-diagrams.mjs',
+  'scripts/render-diagrams.test.mjs',
+  'scripts/import-storyline-doc.mjs',
+  'scripts/import-storyline-doc.test.mjs',
+  'scripts/prepare-audit-sources.mjs',
+  'scripts/prepare-audit-sources.test.mjs',
+  'scripts/validate-fact-audit.mjs',
+  'scripts/validate-bypage-doc.mjs',
+  'scripts/validate-diagrams.mjs',
+  'scripts/validate-source-index.mjs',
+  'scripts/lib/diagram-render.mjs',
+  'scripts/lib/diagram-validate.mjs',
+  'scripts/lib/markdown-outline.mjs',
+  'scripts/lib/markdown-outline.test.mjs',
+  'scripts/lib/bypage-rules.mjs',
+  'scripts/lib/doc-assets.mjs',
+  'scripts/lib/cli-utils.mjs',
+  'scripts/lib/planners-modules-install.mjs',
+  'scripts/lib/planners-modules-install.test.mjs',
+]) {
+  assert(!existsSync(join(root, deleted)), `已退役文件或目录不得残留：${deleted}`);
+}
+
+// 3. 现行文档指针解耦与退役清扫
+for (const docRel of [
+  'contracts/by-page.md',
+  'references/verification.md',
+  'references/architecture.md',
+  'references/source-reading.md',
+  'references/content-handoff.md',
+  'README.md',
+]) {
+  const docText = readFileSync(join(root, docRel), 'utf8');
+  for (const legacy of [
+    'import-storyline-doc',
+    'prepare-audit-sources',
+    'render-diagrams',
+    'diagram-manifest',
+    'diagram-lifecycle',
+    'by-page.assets.json',
+    'doc-assets/1',
+    'validate-assets',
+    'copy-style-profile',
+    'planners-review-core',
+    'pele@',
+    'fact-check.mjs',
+    'planners-note.mjs',
+    'methods.mjs',
+    'source-index.mjs',
+    'validate-source-index.mjs',
+    'enumerate-surface.mjs',
+    'validate-fact-audit.mjs',
+    'source-index/2.1.0',
+    'source-index/3.0.0',
+    'source-index/4.0.0',
+    'fact-audit/1.0.0',
+    'fact-audit/1.1.0',
+    'fact-audit/2.0.0',
+    '兼容 `1.0.0`',
+  ]) {
+    assert(!docText.includes(legacy), `${docRel} 不得残留退役入口或抄录兄弟参数/版本号：${legacy}`);
+  }
+}
+
+const handoff = readFileSync(join(root, 'references/content-handoff.md'), 'utf8');
+assert(handoff.includes('不要求 Proposal') && handoff.includes('恢复原目录'),
+  'planners-board 资料入口无需 Proposal 且须恢复原项目');
+assert(handoff.includes('同一核查员续检') && handoff.includes('同一 Bypage 正式稿'),
+  '返修必须使用同一活动稿件与核查上下文');
+assert(handoff.includes('### 依据与边界') && handoff.includes('```mermaid') && handoff.includes('Callout'),
+  '交接指引必须覆盖原生吸收依据与边界、行内 Mermaid 与 Callout');
+
+const sourceReading = readFileSync(join(root, 'references/source-reading.md'), 'utf8');
+for (const forbidden of ['`primary`', '`secondary`', '`press`', '`summary`', '`derived`', '`unverified`']) {
+  assert(!sourceReading.includes(forbidden), `source-reading.md 不应残留过期 provenance 取值：${forbidden}`);
+}
+for (const allowed of ['planners-fact-check', '`source`', '`verified_derived`', '`unverified_summary`', 'read_scope', 'gap_scope', 'verified_analysis', 'audit_companion']) {
+  assert(sourceReading.includes(allowed), `source-reading.md 必须列出：${allowed}`);
+}
+
+const verification = readFileSync(join(root, 'references/verification.md'), 'utf8');
+for (const allowed of ['planners-fact-check', '独立核查上下文', '```mermaid', 'accepted_with_caveat', 'fact-audit.json']) {
+  assert(verification.includes(allowed), `verification.md 必须列出：${allowed}`);
+}
+
+// 4. 可选增强 planners-methods 优雅降级（不依赖已退役 planners-review-core）
 let hasMethods = false;
 try {
   resolveModule('planners-methods');
@@ -59,7 +264,7 @@ if (hasMethods) {
   }
 }
 
-// 隔离验证可选增强 planners-methods 未安装分支：优雅跳过并退出 0
+// 隔离验证：仅需 planners-note 与 planners-fact-check（无需 planners-review-core），缺少可选 planners-methods 仍优雅退出 0
 const absentDir = realpathSync(mkdtempSync(join(tmpdir(), 'bypage-methods-absent-')));
 try {
   const isolatedModulesHome = join(absentDir, 'modules-home');
@@ -67,7 +272,7 @@ try {
   const isolatedHome = join(absentDir, 'empty-home');
   mkdirSync(isolatedInstallDir, { recursive: true });
   mkdirSync(isolatedHome, { recursive: true });
-  for (const reqMod of ['planners-note', 'planners-fact-check', 'planners-review-core']) {
+  for (const reqMod of ['planners-note', 'planners-fact-check']) {
     mkdirSync(join(isolatedModulesHome, reqMod), { recursive: true });
     writeFileSync(join(isolatedModulesHome, reqMod, 'SKILL.md'), `# ${reqMod}\n`);
   }
@@ -76,222 +281,114 @@ try {
   copyFileSync(join(root, 'scripts/lib/planners-modules.mjs'), isolatedAdapter);
   const absentCheck = runNode(isolatedAdapter, ['--check'], {
     env: {
-      ...process.env,
+      PATH: process.env.PATH,
       HOME: isolatedHome,
       USERPROFILE: isolatedHome,
       PLANNERS_MODULES_HOME: isolatedModulesHome,
       PLANNERS_MODULES_INSTALL_DIR: isolatedInstallDir,
     },
   });
-  assert(absentCheck.status === 0, `缺少可选 planners-methods 时 --check 必须退出 0，实际 ${absentCheck.status}`);
-  assert(absentCheck.stdout.includes('planners-methods（可选增强，未安装；按需跳过）'),
+  assert(absentCheck.status === 0, `仅具 planners-note 与 planners-fact-check 且缺可选 planners-methods 时 --check 必须退出 0，实际 ${absentCheck.status}`);
+  assert(absentCheck.stdout.includes('✓ planners-note →') && absentCheck.stdout.includes('✓ planners-fact-check →'),
+    `--check 必须确认必需模块解析成功，实际输出：\n${absentCheck.stdout}`);
+  assert(absentCheck.stdout.includes('- planners-methods（可选增强，未安装；按需跳过）'),
     `未安装分支应显式报告跳过 planners-methods，实际输出：\n${absentCheck.stdout}`);
+  assert(!absentCheck.stdout.includes('planners-review-core'),
+    `--check 不得依赖或输出已退役 planners-review-core，实际输出：\n${absentCheck.stdout}`);
 } finally {
   rmSync(absentDir, { recursive: true, force: true });
 }
-assert(skill.includes('.planners/storyline.md') && skill.includes('.planners/by-page.md'), '工作区统一收敛到 .planners/');
-assert(skill.includes('阿祖不看 TVC · [demyth.info](https://demyth.info)') && skill.includes('Lawyif@163.com'),
-  'SKILL 必须保留作者来源识别');
-assert(skill.includes('中途重入'), 'SKILL 必须包含中途重入规则');
 
-for (const deleted of [
-  'GOTCHAS.md',
-  'templates/source-index.json',
-  'references/workbench.md',
-  'scripts/lib/planners-modules-install.mjs',
-  'scripts/lib/planners-modules-install.test.mjs',
-  'scripts/validate-fact-audit.mjs',
-  'scripts/validate-bypage-doc.mjs',
-  'scripts/validate-diagrams.mjs',
-]) {
-  assert(!existsSync(join(root, deleted)), `已退役僵尸/冗余文件不得残留：${deleted}`);
-}
+// 5. 薄内核 check.mjs 独立性与模板/真实样例合规性
+const checkScript = join(root, 'scripts/check.mjs');
+const checkSource = readFileSync(checkScript, 'utf8');
+assert(!checkSource.includes('spawnSync') && !checkSource.includes('planners-doc-workbench') && !checkSource.includes('planners-note') && !checkSource.includes('./lib/'),
+  'check.mjs 必须单文件零子进程解析且不耦合编辑器或已退役 ./lib/ 模块');
 
-for (const needle of [
-  '.planners/storyline.md',
-  '.planners/by-page.md',
-  'import-storyline-doc.mjs',
-  'prepare-audit-sources.mjs',
-  'render-diagrams.mjs',
-  'check.mjs',
-  'fact-check.mjs',
-  'verified_analysis',
-  'planners-note.mjs',
-  'surface',
-  'wait',
-  'tasks',
-  'suggest',
-  'planners-note',
-]) {
-  assert(skill.includes(needle), `SKILL 必须指向现行入口：${needle}`);
-}
+const templateReceipt = jsonOutput(runNode(checkScript, [join(root, 'templates/by-page.md')]));
+assert(
+  templateReceipt.valid === true
+  && templateReceipt.contract === 'planners-doc/2'
+  && templateReceipt.checked.doc === 'by-page'
+  && templateReceipt.checked.chapters === 2
+  && templateReceipt.checked.pages === 2
+  && templateReceipt.checked.pages_with_sections === 2
+  && templateReceipt.checked.source_blocks === 1
+  && templateReceipt.checked.images === 0
+  && templateReceipt.errors.length === 0
+  && templateReceipt.warnings.length === 0,
+  `By-page 模板必须通过薄内核 check.mjs 校验：${JSON.stringify(templateReceipt)}`,
+);
 
-for (const legacy of [
-  'page_title',
-  'main_message',
-  'Page Content',
-  'asset-manifest',
-  'page-architecture',
-  'references/workbench.md',
-  'validate-bypage-doc.mjs',
-  'validate-diagrams.mjs',
-  'planners-modules-install',
-  'planners-doc-workbench',
-  'doc-workbench.mjs',
-  'export --clean',
-  'GOTCHAS.md',
-  'templates/source-index.json',
-  'planners-method-wiki',
-  'query-wiki.mjs',
-  'lint-wiki.mjs',
-  'source-index.mjs',
-  'validate-source-index.mjs',
-  'enumerate-surface.mjs',
-  'validate-fact-audit.mjs',
-  'fact-audit/1.0.0',
-]) {
-  assert(!skill.includes(legacy), `SKILL 不得残留退役/历史内容：${legacy}`);
-}
+const sampleReceipt = jsonOutput(runNode(checkScript, [join(root, 'evals/fixtures/labbrand-by-page.md')]));
+assert(
+  sampleReceipt.valid === true
+  && sampleReceipt.contract === 'planners-doc/2'
+  && sampleReceipt.checked.doc === 'by-page'
+  && sampleReceipt.checked.chapters === 4
+  && sampleReceipt.checked.pages === 4
+  && sampleReceipt.checked.pages_with_sections === 4
+  && sampleReceipt.checked.source_blocks === 11
+  && sampleReceipt.checked.images === 2
+  && sampleReceipt.errors.length === 0
+  && sampleReceipt.warnings.length === 0,
+  `真实样例必须通过薄内核 check.mjs 校验：${JSON.stringify(sampleReceipt)}`,
+);
 
-for (const docRel of [
-  'contracts/by-page.md',
-  'references/verification.md',
-  'references/architecture.md',
-  'references/source-reading.md',
-  'references/content-handoff.md',
-  'README.md',
-]) {
-  const docText = readFileSync(join(root, docRel), 'utf8');
-  for (const legacy of [
-    'source-index.mjs',
-    'validate-source-index.mjs',
-    'enumerate-surface.mjs',
-    'validate-fact-audit.mjs',
-    'fact-audit/1.0.0',
-    '兼容 `1.0.0`',
-  ]) {
-    assert(!docText.includes(legacy), `${docRel} 不得残留旧版入口或 1.0.0 兼容描述：${legacy}`);
-  }
-}
+const storylineFixture = readFileSync(join(root, 'evals/fixtures/labbrand-storyline.md'), 'utf8');
+assert(storylineFixture.includes('contract: planners-doc/2') && storylineFixture.includes('doc: storyline'),
+  'Storyline 样例必须声明 planners-doc/2 与 doc: storyline');
+assert(!/^主张：/m.test(storylineFixture) && !storylineFixture.includes('<!-- b:'),
+  'Storyline 样例必须升级为 v2.0 纯净 Action Title 格式（零「主张：」、零私有锚点）');
+assert((storylineFixture.match(/^## /gm) || []).length === 10,
+  'Storyline 样例应保留 10 页 Action Title');
 
-const checkSource = readFileSync(join(root, 'scripts/check.mjs'), 'utf8');
-assert(!checkSource.includes('spawnSync') && !checkSource.includes('planners-doc-workbench') && !checkSource.includes('planners-note'),
-  'check.mjs 必须单进程内解析且不耦合编辑器底座');
-assert(jsonOutput(runNode(join(root, 'scripts/check.mjs'), [join(root, 'templates/by-page.md')])).valid,
-  'By-page 文档模板必须通过 check.mjs');
-
-const handoff = readFileSync(join(root, 'references/content-handoff.md'), 'utf8');
-assert(handoff.includes('不要求 Proposal') && handoff.includes('恢复原目录'), 'planners-board 资料入口无需 Proposal 且须恢复原项目');
-assert(handoff.includes('同一核查员续检') && handoff.includes('同一 Bypage 正式稿'), '返修必须使用同一活动稿件与核查上下文');
-
+// 6. 与 planners-fact-check v4.0 来源台账（source-index/4.0.0）最小契约连通性验证
 const temp = mkdtempSync(join(tmpdir(), 'planners-bypage-structure-'));
 try {
   mkdirSync(join(temp, 'source'));
   const research = Buffer.from('# Research\n');
   writeFileSync(join(temp, 'source/research.md'), research);
+  const factCheckCli = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
+
   const sourceIndex = join(temp, 'source-index.json');
   writeFileSync(sourceIndex, JSON.stringify({
-    contract_version: 'source-index/3.0.0',
+    contract_version: 'source-index/4.0.0',
     source_root: '.',
     sources: [{
       source_id: 'src-research',
       origin: { path: 'source/research.md', sha256: createHash('sha256').update(research).digest('hex'), bytes: research.length },
-      kind: 'document',
       provenance: 'source',
-      role: '主要内容',
-      audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
-      coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null, counts: null },
-      anchors: [{ kind: 'section', value: '全文' }],
-      conflicts: [],
-      notes: '',
+      coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null },
+      audit_layer: { mode: 'source_file' },
+      meta: { kind: 'document', role: '主要内容' },
     }],
     blind_spots: [],
   }, null, 2));
-  assert(!existsSync(join(root, 'scripts/validate-source-index.mjs')), '已移除多余薄包装 scripts/validate-source-index.mjs');
-  const factCheckCli = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
-  assert(jsonOutput(runNode(factCheckCli, ['ledger', 'validate', sourceIndex])).valid, 'Source Index 3.0.0 必须通过 fact-check.mjs ledger validate 校验真实文件');
+  const valV4 = jsonOutput(runNode(factCheckCli, ['ledger', 'validate', sourceIndex, '--strict-files']));
+  assert(valV4.valid === true, `source-index/4.0.0 必须通过 planners-fact-check ledger validate：${JSON.stringify(valV4.errors)}`);
 
-  const sourceReading = readFileSync(join(root, 'references/source-reading.md'), 'utf8');
-  for (const forbidden of ['`primary`', '`secondary`', '`press`', '`summary`', '`derived`', '`unverified`']) {
-    assert(!sourceReading.includes(forbidden), `source-reading.md 不应残留过期 provenance 取值：${forbidden}`);
-  }
-  for (const allowed of ['source-index/3.0.0', '`source`', '`verified_derived`', '`unverified_summary`', 'read_scope', 'gap_scope', 'verified_analysis', 'fact-check.mjs']) {
-    assert(sourceReading.includes(allowed), `source-reading.md 必须列出：${allowed}`);
-  }
-
-  const prepareScript = join(root, 'scripts/prepare-audit-sources.mjs');
-  const makeAuditSource = (id, pathRel, status, provenance, { hash = null, bytes = 0 } = {}) => ({
-    source_id: id,
-    origin: status === 'unread' || status === 'excluded'
-      ? { path: pathRel, sha256: null }
-      : { path: pathRel, sha256: hash, bytes },
-    kind: 'document',
-    ...(provenance !== undefined ? { provenance } : {}),
-    role: '测试材料',
-    audit_layer: { mode: 'source_file', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: null, anchor_marks: null },
-    coverage: {
-      status,
-      read_scope: (status === 'partial' || status === 'sampled') ? '仅第 1 节' : null,
-      reason: (status === 'unread' || status === 'excluded' || status === 'partial' || status === 'sampled') ? '范围/未读/排除说明' : null,
-      impact_if_incomplete: (status === 'unread' || status === 'excluded' || status === 'partial' || status === 'sampled') ? '边界影响说明' : null,
-      counts: null,
-    },
-    anchors: [],
-    conflicts: [],
-    notes: '',
-  });
-
-  // 1) 缺省/非法 provenance（含 3.0.0 下的旧枚举 primary/summary）必须报错且不写盘
-  for (const [label, badProv] of [['missing', undefined], ['invalid', 'derived'], ['legacy-primary', 'primary'], ['legacy-summary', 'summary']]) {
-    const badIndexPath = join(temp, `bad-${label}-source-index.json`);
-    const badRaw = JSON.stringify({
-      contract_version: 'source-index/3.0.0',
-      source_root: '.',
-      sources: [makeAuditSource('src-bad', 'source/research.md', 'full', badProv)],
-      blind_spots: [],
-    }, null, 2);
-    writeFileSync(badIndexPath, badRaw);
-    const badRes = runNode(prepareScript, ['--source-index', badIndexPath], { allowFailure: true });
-    assert(badRes.status !== 0, `非 unread 来源 provenance=${String(badProv)} 必须报错，实际退出 0`);
-    assert(readFileSync(badIndexPath, 'utf8') === badRaw, '报错时不得把缺省或非法 provenance 洗白写回磁盘');
-  }
-
-  // 2) unread/excluded 跳过；partial/sampled 配齐 gap_scope 盲区后成功盖章，needs_blind_spots 仅包含 partial/sampled
-  writeFileSync(join(temp, 'source/partial.md'), Buffer.from('# Partial\n'));
-  writeFileSync(join(temp, 'source/sampled.md'), Buffer.from('# Sampled\n'));
-  writeFileSync(join(temp, 'source/excluded.md'), Buffer.from('# Excluded\n'));
-  const mixedIndexPath = join(temp, 'mixed-source-index.json');
-  writeFileSync(mixedIndexPath, JSON.stringify({
+  const legacyIndex = join(temp, 'legacy-source-index.json');
+  writeFileSync(legacyIndex, JSON.stringify({
     contract_version: 'source-index/3.0.0',
     source_root: '.',
-    sources: [
-      makeAuditSource('src-full', 'source/research.md', 'full', 'source'),
-      makeAuditSource('src-partial', 'source/partial.md', 'partial', 'source'),
-      makeAuditSource('src-sampled', 'source/sampled.md', 'sampled', 'source'),
-      makeAuditSource('src-excluded', 'source/excluded.md', 'excluded', 'unverified_summary'),
-      makeAuditSource('src-unread', 'source/missing-huge-video.mp4', 'unread', undefined),
-    ],
-    blind_spots: [
-      { source_id: 'src-partial', gap_scope: '第 2-4 节未读', reason: '范围/未读/排除说明', impact: '边界影响说明' },
-      { source_id: 'src-sampled', gap_scope: '未抽样部分', reason: '范围/未读/排除说明', impact: '边界影响说明' },
-    ],
+    sources: [],
+    blind_spots: [],
   }, null, 2));
-  const prepOut = jsonOutput(runNode(prepareScript, ['--source-index', mixedIndexPath]));
-  const updatedMixed = JSON.parse(readFileSync(mixedIndexPath, 'utf8'));
-  assert(updatedMixed.contract_version === 'source-index/3.0.0', 'prepare-audit-sources 必须写出 source-index/3.0.0');
-  const unreadEntry = updatedMixed.sources.find((s) => s.source_id === 'src-unread');
-  assert(unreadEntry.origin.sha256 === null, 'unread 来源必须在读盘算哈希前跳过，sha256 保持 null');
-  assert(!('provenance' in unreadEntry), 'unread 来源不应被补写 provenance');
-  assert(JSON.stringify(prepOut.needs_blind_spots) === JSON.stringify([]),
-    `已登记 blind_spots 的 partial/sampled 来源不应重复报入 needs_blind_spots，实际：${JSON.stringify(prepOut.needs_blind_spots)}`);
-
-  // 当已计算哈希的 partial 来源尚未登记 blind_spots 时，needs_blind_spots 准确报出该来源
-  updatedMixed.blind_spots = updatedMixed.blind_spots.filter((b) => b.source_id !== 'src-sampled');
-  writeFileSync(mixedIndexPath, JSON.stringify(updatedMixed, null, 2));
-  const prepMissingBs = jsonOutput(runNode(prepareScript, ['--source-index', mixedIndexPath]));
-  assert(JSON.stringify(prepMissingBs.needs_blind_spots) === JSON.stringify(['src-sampled']),
-    `needs_blind_spots 必须准确报出尚未登记 blind_spots 的 partial/sampled 来源，实际：${JSON.stringify(prepMissingBs.needs_blind_spots)}`);
+  const valLegacy = runNode(factCheckCli, ['ledger', 'validate', legacyIndex], { allowFailure: true });
+  assert(valLegacy.status !== 0, '已退役 source-index/3.0.0 必须被 planners-fact-check v4.0 拒收');
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
-pass('结构、source-index/3.0.0、fact-check.mjs 统一 CLI 退役清扫与 check.mjs 契约对齐');
+
+// 7. 独立 CI 工作流（validate.yml）精简卫生检查
+const ciPath = join(root, '.github/workflows/validate.yml');
+assert(existsSync(ciPath), '.github/workflows/validate.yml 必须存在');
+const ciText = readFileSync(ciPath, 'utf8');
+assert(ciText.includes('npm test') && ciText.includes('thePlannerIvan/planners-note') && ciText.includes('thePlannerIvan/planners-fact-check'),
+  'validate.yml 必须检出 planners-note 与 planners-fact-check 并运行 npm test');
+for (const retiredCi of ['planners-review-core', 'review_core_ref', 'pele', 'npm ci', 'test:diagrams', 'validate-assets']) {
+  assert(!ciText.includes(retiredCi), `validate.yml 不得保留已退役依赖或冗余步骤：${retiredCi}`);
+}
+
+pass('结构、指针解耦卫生、退役清扫、可选 planners-methods 优雅降级、模板/样例薄内核门禁与精简 CI 全部通过');

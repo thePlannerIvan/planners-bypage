@@ -10,8 +10,8 @@ on:
         description: 'planners-note 的分支或 commit（默认 main）'
         required: false
         default: main
-      review_core_ref:
-        description: 'planners-review-core 的分支或 commit（默认 main）'
+      planners_fact_check_ref:
+        description: 'planners-fact-check 的分支或 commit（默认 main）'
         required: false
         default: main
 
@@ -21,7 +21,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     env:
       REVIEW_TEST_NO_OPEN: '1'
     defaults:
@@ -38,30 +38,15 @@ jobs:
           path: 02-skills-library/00-system/planners-note
       - uses: actions/checkout@v4
         with:
-          repository: thePlannerIvan/planners-review-core
-          ref: ${{ inputs.review_core_ref || 'main' }}
-          path: 02-skills-library/00-system/planners-review-core
-      - uses: actions/checkout@v4
-        with:
           repository: thePlannerIvan/planners-fact-check
+          ref: ${{ inputs.planners_fact_check_ref || 'main' }}
           path: 02-skills-library/00-system/planners-fact-check
-      - uses: actions/checkout@v4
-        with:
-          repository: thePlannerIvan/planners-board
-          path: 02-skills-library/03-design-delivery/planners-board
       - uses: actions/checkout@v4
         continue-on-error: true
         with:
           repository: thePlannerIvan/planners-methods
           path: 02-skills-library/02-content-assembly/planners-methods
-      - uses: actions/checkout@v4
-        with:
-          repository: thePlannerIvan/planners-proposal
-          path: 02-skills-library/02-content-assembly/planners-proposal
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: 02-skills-library/02-content-assembly/planners-bypage/package-lock.json
-      - run: npm ci
       - run: npm test

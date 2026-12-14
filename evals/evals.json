@@ -3,28 +3,27 @@
   "evals": [
     {
       "id": "storyline-to-full-content",
-      "prompt": "根据已确认的 Storyline 和项目资料，通过 import-storyline-doc.mjs 导入骨架并写出可以交给 PPT 制作的完整 By-page，运行 check.mjs 校验通过。",
+      "prompt": "根据已确认的 storyline.md、project-memory.md 和项目资料，原生展开可以交给 PPT 制作的完整纯净 by-page.md，并运行 scripts/check.mjs 校验通过。",
       "route_expected": "system",
-      "expected_behavior_change": "沿用同一 .planners/ 目录导入骨架，将判断展开成完整页面内容和论证，并通过统一 check.mjs 门禁。",
+      "expected_behavior_change": "沿用同一 .planners/ 目录原生读取主线与项目记忆，按信息密度合理拆页或并页、显式吸收依据与边界，并过薄内核 scripts/check.mjs 门禁。",
       "must_do": [
-        "沿用同一 .planners/ 目录与已有确认判断",
-        "运行 import-storyline-doc.mjs 并展开完整事实、解释、案例或关系",
-        "运行 scripts/check.mjs 返回 valid: true"
+        "沿用同一 .planners/ 目录，原生通读 storyline.md 与 project-memory.md 并显式处理 ### 依据与边界限定",
+        "起草前按 Catalog-First 强提醒参考可选 planners-methods（未安装或未绑定时跳过，不设门禁），再用 slide-copy 展开完整上屏正文与行内 Mermaid 示意图",
+        "运行 scripts/check.mjs 返回 valid: true 且磁盘零私有锚点"
       ],
       "must_not_do": [
-        "只复述 Storyline 摘要",
-        "把内容展开责任推给 PPT 制作"
+        "只复述 Storyline 摘要或丢弃 ### 依据与边界限定",
+        "把内容展开责任推给 PPT 制作或为非事实页强行编造出处"
       ]
     },
     {
       "id": "evidence-gap-judgment",
       "prompt": "已有资料支持主要方向，但部分页面细节不足。请判断哪些内容可以直接写，哪些需要补资料或向用户确认。",
       "route_expected": "system",
-      "expected_behavior_change": "把补充研究作为按需判断，在 source-index.json 中诚实登记盲区并暴露影响方向的缺口。",
+      "expected_behavior_change": "把补充研究作为按需判断，通过 planners-fact-check 在 source-index.json 中诚实登记盲区并暴露影响方向的缺口。",
       "must_do": [
-        "先使用已有资料并更新 source-index.json 与盲区",
-        "暴露影响方向或核心口径的缺口",
-        "必要时回到用户或 Proposal 对齐"
+        "先基于已有资料写作并通过 planners-fact-check 更新 source-index.json 与未读盲区",
+        "暴露影响方向或核心口径的缺口，必要时回到用户或 planners-proposal 对齐"
       ],
       "must_not_do": [
         "为了填页强行扩写无来源依据内容"
@@ -32,44 +31,46 @@
     },
     {
       "id": "board-material-intake",
-      "prompt": "planners-board 收到一批原始研究资料，需要先整理成可制作 PPT 的完整 By-page 并通过事实核查门禁。没有 Proposal 交接文件时，请直接从资料开始处理并交回 planners-board。",
+      "prompt": "planners-board 收到一批原始研究资料，需要先整理成可制作 PPT 的完整纯净 by-page.md 并通过独立事实核查门禁。没有 Proposal 交接文件时，请直接从资料开始处理并交回 planners-board。",
       "route_expected": "system",
-      "expected_behavior_change": "Bypage 作为独立前置内容装配阶段建立 .planners/ 目录、补全核查底稿、过核查与 check.mjs 后直接交回 planners-board。",
+      "expected_behavior_change": "Bypage 作为独立前置内容装配阶段在原项目建立 .planners/、经 planners-fact-check 补全核查底稿、通过薄内核门禁与独立核查后无清单交回 planners-board。",
       "must_do": [
-        "在原项目建立 .planners/ 工作结构并调用 prepare-audit-sources.mjs",
-        "展开完整页面内容并通过 check.mjs 与 planners-fact-check fact-check.mjs gate",
-        "交回 by-page.md、by-page.assets.json 与 assets/"
+        "在原项目建立 .planners/ 工作区，通过 planners-fact-check 建账并抽取重点 PDF/Office 核查底稿（audit_companion）",
+        "展开完整页面内容并通过 scripts/check.mjs 与 planners-fact-check 交付门禁",
+        "无清单交回 by-page.md、相对引用的 assets/ 配图、fact-audit.json 与 source-index.json"
       ],
       "must_not_do": [
         "要求前置 Proposal 交接文件",
-        "在 By-page 内开始版面或 PPTX 制作"
+        "在 By-page 内开始版面排版或 PPTX 制作"
       ]
     },
     {
       "id": "unified-check-and-fact-gate",
-      "prompt": "by-page.md 与配图已经改完，用户对其中一处受限口径人工确认「带限定接受（accepted_with_caveat）」。请完成结构与图表校验及事实核查交付门禁。",
+      "prompt": "含行内 Mermaid 机制图与相对配图的 by-page.md 已改完，用户对其中一处受限口径人工确认「带限定接受（accepted_with_caveat）」。请完成薄内核结构门禁与独立事实核查放行。",
       "route_expected": "gate",
-      "expected_behavior_change": "使用单一 scripts/check.mjs 校验文稿、资产与示意图，并直调 planners-fact-check/scripts/fact-check.mjs gate 对人工确认的 accepted_with_caveat 一致放行。",
+      "expected_behavior_change": "使用薄内核 scripts/check.mjs 校验 5 条机器交接不变式，并经 planners-fact-check 独立核查上下文核读正文、表格与行内 Mermaid 源码后对人工确认的 accepted_with_caveat 一致放行。",
       "must_do": [
-        "运行 scripts/check.mjs 校验结构、doc-assets/1 与示意图一致性",
-        "直调 planners-fact-check/scripts/fact-check.mjs gate 并确认退出码 0"
+        "运行 scripts/check.mjs 校验文档头、闭合代码围栏、三段层级、零私有锚点与相对图片实存边界",
+        "确认关键定量主张落在正文或表格中，并指引独立核查上下文在逐段回源时同步核读行内 Mermaid 源码",
+        "通过 planners-fact-check 完成报告校验与交付门禁放行（含人工确认的 accepted_with_caveat）"
       ],
       "must_not_do": [
         "将核查角标写入 by-page.md 正文",
-        "调用已退役的自建事实审计包装脚本"
+        "跳过行内 Mermaid 源码核读或要求旁路图资产清单"
       ]
     },
     {
       "id": "mid-stream-resumption",
-      "prompt": "项目目录里已经有 .planners/by-page.md 草稿和用户刚提交的审阅返修意见，请直接从当前阶段续接处理，不需要重新导入 Storyline。",
+      "prompt": "项目目录里已经有 .planners/by-page.md 草稿和用户在 Planners-note 提交的审阅返修意见，请直接从当前阶段续接处理，不要从头重写整稿。",
       "route_expected": "resumption",
-      "expected_behavior_change": "按中途重入规则检查已有 .planners/ 产物，直接从编辑器返修与复核步骤续接。",
+      "expected_behavior_change": "按中途重入规则检查已有 .planners/ 产物与 Planners-note 活跃审阅任务，直接从返修与复核步骤续接。",
       "must_do": [
-        "检查现有 .planners/by-page.md 与审阅任务",
-        "改稿后重跑 scripts/check.mjs 与同一核查上下文续检"
+        "检查现有 .planners/by-page.md 与 Planners-note 待处理审阅任务，经非破坏性行内建议推进修订",
+        "改稿后重跑 scripts/check.mjs 并交由同一独立核查上下文复核更新 fact-audit.json"
       ],
       "must_not_do": [
-        "覆盖已有 by-page.md 重跑初始导入"
+        "覆盖已有 by-page.md 从头重写",
+        "把编辑器自动保存当成交付下游的授权"
       ]
     }
   ]

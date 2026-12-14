@@ -1,4 +1,4 @@
 interface:
   display_name: "Planners Bypage"
-  short_description: "将 Storyline 或多源资料展开为 PPT 逐页正文，经独立事实核查与 Planners-note 审阅后交付 planners-board"
-  default_prompt: "使用 $planners-bypage 接收 storyline.md 或项目资料，用 slide-copy 与可选 planners-methods 编写适合排版的逐页正文，补全核查底稿并完成独立事实核查与 Planners-note 审阅，最终将 .planners/by-page.md 交付 planners-board。"
+  short_description: "原生展开 Storyline 或多源资料为纯净 PPT 逐页正文，经薄内核门禁、独立事实核查与 Planners-note 审阅后无清单交付 planners-board"
+  default_prompt: "使用 $planners-bypage 原生读取 storyline.md、project-memory.md 或项目资料，先通过 planners-fact-check 维护来源台账并补全核查底稿，按 slide-copy 与可选 planners-methods 编写含行内 Mermaid 与相对配图的纯净 .planners/by-page.md，通过 scripts/check.mjs 门禁、独立事实核查与 Planners-note 审阅后直接交付 planners-board。"

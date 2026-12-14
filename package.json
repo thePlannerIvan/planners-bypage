@@ -18,7 +18,6 @@
   "scripts": {
     "test:structure": "node evals/structure/run.mjs",
     "test:fact-audit": "node evals/fact-audit/run.mjs",
-    "test:diagrams": "node evals/diagrams/run.mjs",
     "test:bypage-doc": "node evals/bypage-doc/run.mjs",
     "test": "node evals/run-all.mjs"
   },

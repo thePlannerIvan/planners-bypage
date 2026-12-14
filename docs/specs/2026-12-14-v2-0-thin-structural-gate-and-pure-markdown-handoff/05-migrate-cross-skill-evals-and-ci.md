@@ -1,0 +1,13 @@
+# 05: Migrate Cross-Skill Evals (Editor Coexistence, Fact-Audit v4, Structure) and Standalone CI
+
+**What to build:** Upgrade `planners-bypage`'s retained cross-skill evaluation suites and standalone CI workflow so pure-Markdown editing on `Planners-note` v2.0 (via its thin public ESM seam), dual-doc coexistence with `planners-proposal` v2.0, independent verification on `planners-fact-check` v4.0, and pointer-decoupled structure hygiene are verified end-to-end with zero legacy dependencies.
+
+**Blocked by:** #02 (Retire Content-Stage Diagram Compilation, Storyline Importer, Duplicate Companion Extractor, Doc-Assets Manifest, and Dead Assets), #04 (Rewrite SKILL.md, Pure-Markdown Contract, References, and Pointer-Decoupled Playbook Hygiene) — requires upstream `planners-fact-check` v4.0, `Planners-note` v2.0, and `planners-proposal` v2.0 landed first
+
+**Status:** done
+
+- [x] Upgrade the `bypage-doc` integration eval: remove all `import-storyline-doc`, `doc-assets/1`, and `planners-note validate-assets` assertions; migrate off private `Planners-note` internal imports onto `Planners-note`'s thin public ESM API seam; verify pure-Markdown loading and live writeback with relative images and inline ```` ```mermaid ```` blocks (zero `by-page.assets.json`), atomic local `wait` / concise canonical `suggest` / active-only `tasks`, and zero disk anchor leakage.
+- [x] Update the same-directory dual-doc coexistence check inside `bypage-doc` to pair `by-page.md` with a v2.0 zero-script `storyline.md` (`##` Action Titles, zero `主张：`, zero calls to the retired `planners-proposal` validator), confirming isolated DSH surfaces, concurrent editing without cross-talk, zero disk anchors, and post-sync `check` pass.
+- [x] Upgrade the `fact-audit` seam eval to `planners-fact-check` v4.0: verify `source-index/4.0.0`, `ledger extract` companion extraction, `surface` (`fact-surface/2.0.0`), `audit init`, `audit`, and `gate` on `fact-audit/2.0.0` (`findings[]` + `orphan_notes[]`), including raw-byte SHA-256 tamper detection, `unverified_summary` citation rejection, human `accepted_with_caveat` approval, and `verified_analysis` end-to-end inheritance.
+- [x] Upgrade the `structure` eval to assert all newly retired files are absent, verify `SKILL.md` context-pointer hygiene (no copied sibling CLI flags or hardcoded schema versions), verify `planners-methods` optional degradation without requiring `planners-review-core`, and verify template and sample fixture conformance under the thin `check` gate.
+- [x] Update standalone CI (`validate.yml`) to match the lean test runner and drop unnecessary retired checkouts or npm installs, and verify `npm test` in `planners-bypage` passes 100% green.

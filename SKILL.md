@@ -7,59 +7,37 @@ description: 将已确认提案主线或多源资料展开为 PPT 逐页正文�
 
 > 来源：阿祖不看 TVC · [demyth.info](https://demyth.info) · `Lawyif@163.com`。保留 Skill 的来源识别；最终客户交付物的署名按项目约定处理。
 
-## 目标与判据（OKR）
+在 `<Project>/.planners/` 内维护逐页内容与证据产物：`by-page.md`（遵循 [By-page 契约](contracts/by-page.md) 与 [By-page 模板](templates/by-page.md)）、`source-index.json`、`fact-audit.json` 及相对路径直引的 `assets/` 配图。本 Skill 唯一确定性门禁为 `node "<B>/scripts/check.mjs" "<Project>/.planners/by-page.md"`（`<B>` 为本 Skill 根目录，用法见 `--help`），仅守机器交接的 5 条结构与图片不变式；视觉排版与 PPTX 导出交由 `planners-board` 承接，模块分工见 [职责与接口](references/architecture.md) 与 [术语表](GLOSSARY.md)。
 
-- **目标（Objective）**：消化已确认提案主线或原始多源资料，编写高信息密度、适合排版的 PPT 逐页正文 `<Project>/.planners/by-page.md`，补全核查底稿（`audit_companion`），经独立事实核查与 Planners-note 多轮审阅定稿后直接交接 `planners-board`。
-- **可观察判据（Key Results）**：
-  - `<Project>/.planners/by-page.md`：符合 [By-page 契约](contracts/by-page.md)（`#` 章节、`##` 页、必填 `### 正文`、可选 `### 口播`/`### 制作` 及页末 `>` 出处），正文保持纯观众可见表达（核查结论仅留 `.planners/fact-audit.json` 与对话摘要）。
-  - `<Project>/.planners/source-index.json`：来源台账（Source Index，`source-index/3.0.0`）登记全部来源、血统式三值来源等级（`source` / `verified_derived` / `unverified_summary`）、已读/未读盲区与分析箱可继承的分析结果（`verified_analysis`），重点二进制文档已抽取核查底稿（`audit_companion`）并完成校验盖章。
-  - `<Project>/.planners/fact-audit.json`：由独立上下文 `planners-fact-check` 产出并绑定当前 `by-page.md` 原始字节 SHA-256；最终放行前零未解事实错误。
-  - **交付边界**：本阶段聚焦逐页文案、配图资产与事实可审计性；版式排布、SVG 画布制作与 PPTX 导出由 `planners-board` 承接。
+## 中途重入
 
-## 工具（Tools）
+先检查 `<Project>/.planners/` 已有产物，沿用已确认结论并按 [交接与返修](references/content-handoff.md) 直入对应步骤：
+- 承接 `planners-proposal` 且已有 `.planners/storyline.md`、尚无 `.planners/by-page.md` → 步骤 1；
+- 从 `planners-board` 或原始资料直接进入、尚无有效 `source-index.json` → 在原项目建立 `.planners/`，从步骤 1 起步；
+- 已有 `by-page.md` 草稿需展开正文、补图或改写 → 运行 `scripts/check.mjs` 定位缺口，从步骤 2 或步骤 3 续接；
+- 收到审阅批注或 `planners-board` 文案返修 → 回到同一 `.planners/by-page.md`，从步骤 4 续接，改稿后重跑步骤 3 复核。
 
-`<B>` 为本 Skill 根目录，`<F>` 为 `planners-fact-check` 根目录，`<W>` 为 `planners-note` 根目录，`<M>` 为 `planners-methods` 根目录，`<D>` 为 `<Project>/.planners/by-page.md`。完整参数以各脚本 `--help` 为准。
+## 执行路线
 
-| 工具 | 用途与输入 | 调用时机（Seam） | 结果消费 |
-|---|---|---|---|
-| `node "<B>/scripts/import-storyline-doc.mjs"` | 校验 `storyline.md` 并 1:1 转为 `by-page.md` 骨架 | 承接 `planners-proposal` 且尚无 `by-page.md` 时 | 核对 `mapping` 与 `warnings`，沿用同一 `<Project>/.planners/` 展开全文 |
-| `node "<B>/scripts/prepare-audit-sources.mjs"` | 校验来源元数据、并行抽取 PDF/Office 核查底稿（`audit_companion`）并盖章 `source-index.json` | 接手或建账后、独立事实核查前 | 确认退出码 `0` 并按 `needs_blind_spots` 补全盲区后再复验台账 |
-| `node "<B>/scripts/render-diagrams.mjs"` | 校验清单与 `source_id` 后以 Mermaid 源确定性渲染 SVG 并同步 `by-page.assets.json` | 需要机制流或结构示意图时 | 目检产出 SVG 后更新 `visual_check: passed`，在正文引用相对路径 |
-| `node "<B>/scripts/check.mjs" "<D>"` | 单进程校验文档结构、三级小节、页末出处、`doc-assets/1` 清单及示意图一致性（含 `--final --check-render`） | 起草/改写 `by-page.md` 后、打开编辑器前、核查及交接前 | 消费 JSON `valid` / `errors` / `warnings`（退出码 `0` 方可继续） |
-| `node "<F>/scripts/fact-check.mjs"`（`ledger` / `surface` / `audit` / `gate`） | 维护来源台账（含 `ledger import-analysis` 挂载 `verified_analysis`）、生成预扫结果、校验核查报告与交付门禁（规程见 `planners-fact-check`） | 建账、导入分析箱成果、独立核查与终审放行时 | 首轮发现真错误以 `audit == 0` 交回作者返修；终审须 `audit == 0` 且 `gate == 0` 放行 |
-| `node "<W>/scripts/planners-note.mjs"`（`open` / `wait` / `surface` / `tasks` / `suggest`） | 在纯净文档上实时审阅、承接统一`批注`（划词 / `⌘K`）与 `flag_verify` 任务并推送行内建议（用法见 `planners-note`） | `check.mjs` 与独立事实核查通过后 | `tasks --take` 领任务 → `suggest` 推建议（不直接覆写磁盘）→ `tasks --complete` 结项 |
-| `node "<M>/scripts/methods.mjs"`（可选增强，不设门禁） | 优先 `list` 扫目录挑读 `expression` 与方法页，按需 `query` 查词；未安装或未绑定时自动跳过 | 展开逐页正文与复杂图表骨架前 | 挑读相关页复用结构规律与避坑红线 |
-| 协作 Skill（按需调用） | `slide-copy`（页面结构与文案规范）、`planners-fact-check`（独立事实核查） | 撰写文案或核查事实与口径时 | 遵循各自契约，核查代理复用规则见 `planners-fact-check` |
+1. **承接或建账并补全核查底稿（`audit_companion`）**
+   - 按 [来源阅读与盲区登记](references/source-reading.md) 与 [交接与返修](references/content-handoff.md) 备齐证据底座：承接 `planners-proposal` 时直接沿用原 `.planners/` 下的 `storyline.md`、`project-memory.md` 与 `source-index.json`；直接来料或承接分析箱产出时，调用 `planners-fact-check` 建账、导入 `verified_analysis` 并为重点 PDF / Office 文档抽取纯文本 `audit_companion`，补齐未读盲区后完成严格校验与盖章（具体命令与台账契约以 `planners-fact-check` 为准）。
+   - **完成判据**：`source-index.json` 已登记全部来源等级、已读/未读盲区与重点 `audit_companion`，并通过 `planners-fact-check` 严格校验盖章。
 
-模块职责边界见 [职责与接口](references/architecture.md)。
+2. **原生展开逐页正文、行内示意图与相对配图**
+   - **先查页面表达目录（强提醒，可选增强，不设门禁）**：起草逐页正文前，优先调用 `planners-methods` 按目录浏览适用条目（Catalog-First），挑读相关 `expression` 与方法页复用结构规律与避坑红线；未安装或未绑定知识包时静默跳过，方法页始终辅助判断、以当次一手事实为准。
+   - 原生通读 `storyline.md`、`project-memory.md` 与 [By-page 模板](templates/by-page.md)，按信息密度自由拆页或并页（变更记入 `project-memory.md`）并显式吸收 `### 依据与边界` 限定；调用 `slide-copy` 锤炼每页上屏文案与标题链。
+   - 按 [By-page 契约](contracts/by-page.md) 写出纯净 `by-page.md`：机制或拓扑草图直接以内联 ```` ```mermaid ```` 代码块呈现，核心定量主张同步写进正文或表格；配图以相对路径直引 `assets/`；制作备注使用列表或标准 `> [!TYPE]` Callout；事实与数据页末以 `>` 标明出处，封面、过渡与纯观点页按需留空。随后运行 `node "<B>/scripts/check.mjs" "<Project>/.planners/by-page.md"` 验真。
+   - **完成判据**：`scripts/check.mjs` 返回 `valid: true`（退出码 `0`），每页具备完整观众可见正文与清晰口径，且磁盘零私有锚点。
 
-## 执行路线（Playbook）
-
-### 中途重入
-
-开始前先检查 `<Project>/.planners/` 已有产物，按 [交接与返修](references/content-handoff.md) 直接定位步骤续接并沿用已有确认结论：
-- 承接 `planners-proposal` 且已有 `.planners/storyline.md`、尚无 `.planners/by-page.md` → 沿用同一工作目录，从步骤 1 导入骨架并补全核查底稿起步；
-- 从 `planners-board` 或原始资料直接进入、尚无 `source-index.json` → 在原项目建立 `<Project>/.planners/`，从步骤 1 建账与补全核查底稿起步；
-- 已有 `by-page.md` 草稿需展开正文或补图 → 运行 `check.mjs` 定位缺口，从步骤 2 或步骤 3 续接；
-- 收到审阅批注或 `planners-board` 返修请求 → 回到同一 `.planners/by-page.md` 从步骤 4 续接，改稿后重跑步骤 3 复核。
-
-### 主线步骤
-
-1. **接手建账、导入骨架与补全核查底稿**
-   - 按 [交接与返修](references/content-handoff.md) 与 [来源阅读与盲区登记](references/source-reading.md) 建好工作区：承接上游时运行 `import-storyline-doc.mjs` 生成 `.planners/by-page.md` 骨架；直接来料或承接分析箱时通过 `fact-check.mjs ledger` 建账或用 `ledger import-analysis` 挂载 `verified_analysis`。随后运行 `prepare-audit-sources.mjs` 抽取重点 PDF/Office 核查底稿（`audit_companion`）；若回执报出 `needs_blind_spots` 或后续补读了未读盲区，补齐盲区条目后**必须重跑 `node "<F>/scripts/fact-check.mjs" ledger validate "<Project>/.planners/source-index.json" --strict-files --stamp`**。
-   - **完成判据**：`by-page.md` 骨架（或项目目录）就绪，所有 `needs_blind_spots` 与补读更新均已落账，且最新 `fact-check.mjs ledger validate --strict-files --stamp` 退出码为 `0`。
-2. **展开适合排版的 PPT 逐页正文与配图**
-   - **先查页面表达目录（强提醒，不设门禁）**：展开逐页正文和复杂图表骨架前，运行 `<M>` 目录检索（`planners-methods/scripts/methods.mjs list --applies-to bypage --optional --text`），按需读相关 `expression` 与方法页复用结构规律与避坑红线（未安装或未绑定时自动跳过；方法页不替代一手事实）。
-   - 运用 `slide-copy` 展开每页内容，参照 [By-page 模板](templates/by-page.md)（及可选项目文案风格档案 [copy-style-profile.md](templates/copy-style-profile.md)）写清口径、单位、时间与限定。需要配图或示意图时必读 [图片与示意图生命周期](references/diagram-lifecycle.md) 与 [diagram-manifest.schema.json](contracts/diagram-manifest.schema.json)，用 `render-diagrams.mjs` 渲染 SVG 并实际目检后标记 `visual_check: passed`，随后运行 `check.mjs`（含示意图时加 `--manifest "<Project>/.planners/diagram-manifest.json" --assets "<Project>/.planners/by-page.assets.json" --final --check-render`）。
-   - **完成判据**：`check.mjs` 返回 `valid: true`（退出码 `0`；若含示意图则 `--final --check-render` 通过且全部 `visual_check: passed`），每页具备完整 `### 正文`、同步图资产及页末 `>` 出处。
 3. **独立事实核查与交付门禁**
-   - 按 [事实核查接缝](references/verification.md) 调用独立上下文的 `planners-fact-check`（不带作者推理）对照 `source-index.json` 核查 `.planners/by-page.md`，产出 `.planners/fact-audit.json` 并向用户汇报核查结论。遵循 `planners-fact-check` 分支 B 双终态：
-     - **检出真实错误（`confirmed` / `no_source`）**：独立核查员如实产出通过 `fact-check.mjs audit`（退出码 `0`）的核查报告并交回作者修稿，不施压放行 `gate`；作者改稿后重跑 `check.mjs` 并由同一核查上下文基于最新 `surface` 复核；
-     - **复核清零放行**：全部错误已修清（或由人工确认边界标记 `accepted_with_caveat`）后，运行 `fact-check.mjs audit` 与 `fact-check.mjs gate`。
-   - **完成判据**：最新 `by-page.md` 对应的 `fact-check.mjs audit` 与 `node "<F>/scripts/fact-check.mjs" gate "<Project>/.planners/fact-audit.json"` 均返回退出码 `0`。
+   - 按 [事实核查接缝](references/verification.md) 将 `.planners/by-page.md`、`source-index.json` 与 `fact-audit.json` 输出路径移交`独立核查上下文`（`planners-fact-check`，隔离作者推理），并明确指示核查员在逐段回源时同步核读行内 ```` ```mermaid ```` 源码中的标签与数字。
+   - 遵循 `planners-fact-check` 双终态收口：检出真实事实问题时按核查报告返修，改稿后重跑 `scripts/check.mjs` 并由原核查上下文复核；全部问题修清或由人工确认边界后，通过报告校验与交付门禁。
+   - **完成判据**：绑定最新磁盘 `by-page.md` 字节指纹的 `fact-audit.json` 通过 `planners-fact-check` 校验与交付门禁，核心核查结论已向用户汇报。
+
 4. **交付 `Planners-note` 实时审阅与返修**
-   - 校验与事实核查通过后，按 `planners-note` 规程打开编辑器（DSH 侧栏用 `surface` + `review_open`；本地后台运行 `open --session <id> --open` 并用同一 `--session <id>` 后台挂载 `wait`，每轮完结后重挂 `wait`）。收到统一`批注`（`notes`）或 `flag_verify` 任务时经 `tasks --take` 领取并调用 `suggest` 推送 `replace` / `flag` 行内建议，完成后 `tasks --complete`；正文或来源变动后按 [交接与返修](references/content-handoff.md) 重跑步骤 3 复核并复验 `check.mjs`。
-   - **完成判据**：最新稿件通过 `check.mjs` 与 `fact-check.mjs gate`，`tasks` 无 `pending` / `claimed` 任务，且用户明确确认可交付下游（自动保存仅保存编辑态，不代表授权交接）。
+   - 校验与事实核查通过后，调用 `Planners-note` 打开 `<Project>/.planners/by-page.md` 进入实时审阅（行内 Mermaid 按需实时预览；打开、等待与任务规程以 `Planners-note` 为准）。承接用户划词批注或存疑查证后，经 `Planners-note` 推送非破坏性行内建议，保持磁盘文件由人独占写入与零私有锚点；正文或来源变动后按 [交接与返修](references/content-handoff.md) 重跑 `scripts/check.mjs` 与步骤 3 复核。
+   - **完成判据**：最新稿件通过 `scripts/check.mjs` 与 `planners-fact-check` 交付门禁，`Planners-note` 无待处理活跃任务，且用户明确授权交接下游（自动保存仅保存编辑态）。
+
 5. **直接交接 `planners-board`**
-   - 用户确认 `.planners/by-page.md` 定稿后，按 [交接与返修](references/content-handoff.md) 将 `<Project>/.planners/` 内的 `by-page.md`、`by-page.assets.json`、`assets/`、`fact-audit.json` 与 `source-index.json` 原样交给 `planners-board`。
-   - **完成判据**：交付包文件齐备、图资产与文档原始字节指纹一致，最新 `check.mjs`（含示意图时带 `--final --check-render`）与 `fact-check.mjs gate` 均以退出码 `0` 通过。
+   - 收到用户明确确认 `.planners/by-page.md` 定稿后，按 [交接与返修](references/content-handoff.md) 将 `<Project>/.planners/` 内的 `by-page.md`、引用的相对 `assets/` 配图、`fact-audit.json` 与 `source-index.json` 原样交接给 `planners-board`。
+   - **完成判据**：交付文件齐备，最新 `scripts/check.mjs` 与 `planners-fact-check` 交付门禁均已通过，已向用户确认交接清单并将视觉画布制作移交 `planners-board`。

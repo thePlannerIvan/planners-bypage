@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const CHECK_REQUIRED_MODULES = ['planners-note', 'planners-fact-check', 'planners-review-core'];
+const CHECK_REQUIRED_MODULES = ['planners-note', 'planners-fact-check'];
 const CHECK_OPTIONAL_MODULES = ['planners-methods'];
 const SUPPORTED_MODULES = null;
 
