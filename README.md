@@ -1,4 +1,4 @@
-# Planners Bypage
+# <img src="assets/planners-desk.svg" width="32" height="32" alt="" /> Planners Bypage
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-2563eb)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-339933)](https://nodejs.org)
@@ -6,7 +6,7 @@
 
 **把定好调的提案主线或杂乱的一堆原始资料，原生写成适合排版的纯净 PPT 逐页正文，过一遍独立事实核查，再让你在实时编辑器里逐句审阅定稿，无清单直接交给视觉画布工作台出图出 PPT。**
 
-> 作者：阿祖不看 TVC（小红书同名）· [demyth.info](https://demyth.info) · [Lawyif@163.com](mailto:Lawyif@163.com)
+> [Planner’s Desk](https://demyth.info/skills/) · 作者：阿祖不看 TVC（小红书同名）· [demyth.info](https://demyth.info) · [Lawyif@163.com](mailto:Lawyif@163.com)
 
 ---
 
