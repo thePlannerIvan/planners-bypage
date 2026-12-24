@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://demyth.info/skills/#planners-bypage" title="在 Planner's Desk 展厅查看完整说明与安装">
-    <img src="https://demyth.info/skills/media/planners-bypage-preview-v1.webp" alt="Planners Bypage 产品交互演示：主线展开为逐页上屏稿" width="100%" />
+    <img src="https://demyth.info/skills/media/planners-bypage-preview-v4.webp" alt="Planners Bypage 产品交互演示：主线展开为逐页上屏稿" width="100%" />
   </a>
 </p>
 
