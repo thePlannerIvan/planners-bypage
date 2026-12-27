@@ -922,24 +922,26 @@ test('references/* reflect v2.0 pointer-based delegation, manifestless board han
   }
 });
 
-test('README.md, agents/openai.yaml, and evals/evals.json align with v2.0 thin gate, inline Mermaid, manifestless handoff, and pointer delegation', () => {
+test('README.md, TECHNICAL.md, agents/openai.yaml, and evals/evals.json align with v2.0 thin gate, inline Mermaid, manifestless handoff, and pointer delegation', () => {
   const readme = readFileSync(join(SKILL_ROOT, 'README.md'), 'utf8');
+  assert.match(readme, /\[[^\]]+\]\(TECHNICAL\.md\)/);
+  const docs = readme + '\n' + readFileSync(join(SKILL_ROOT, 'TECHNICAL.md'), 'utf8');
   for (const req of [
     '阿祖不看 TVC', '[demyth.info](https://demyth.info)', 'Lawyif@163.com',
     'contracts/by-page.md', 'templates/by-page.md', 'scripts/check.mjs',
-    'scripts/lib/planners-modules.mjs --check', 'npm test',
+    'scripts/lib/planners-modules.mjs --check', 'npm test', 'planners-review-core',
     'Mermaid', 'Callout', 'Planners-note', 'planners-fact-check', 'planners-board', 'planners-methods', 'slide-copy',
   ]) {
-    assert.ok(readme.includes(req), `README.md missing expected v2.0 content: "${req}"`);
+    assert.ok(docs.includes(req), `README.md + TECHNICAL.md missing expected v2.0 content: "${req}"`);
   }
   for (const banned of [
-    'planners-review-core', 'import-storyline-doc', 'prepare-audit-sources', 'render-diagrams',
+    'import-storyline-doc', 'prepare-audit-sources', 'render-diagrams',
     'diagram-manifest', 'diagram-lifecycle', 'by-page.assets.json', 'doc-assets/1', 'copy-style-profile',
     'source-index/3.0.0', 'source-index/4.0.0', 'source-index/2.1.0',
     'fact-audit/1.1.0', 'fact-audit/2.0.0', 'fact-audit/1.0.0',
     'fact-check.mjs', 'planners-note.mjs', 'methods.mjs', 'diagrams /',
   ]) {
-    assert.equal(readme.includes(banned), false, `README.md must not retain retired or copied sibling ref "${banned}"`);
+    assert.equal(docs.includes(banned), false, `README.md + TECHNICAL.md must not retain retired or copied sibling ref "${banned}"`);
   }
 
   const openaiYaml = readFileSync(join(SKILL_ROOT, 'agents/openai.yaml'), 'utf8');
@@ -1025,6 +1027,8 @@ test('Active planners-bypage docs have zero broken or escaping local links, zero
       assert.equal(re.test(text), false, `${relDoc} contains forbidden ${label}`);
     }
     for (const retired of retiredActiveTerms) {
+      // Note's browser host belongs in the install instructions only.
+      if (relDoc === 'README.md' && retired === 'planners-review-core') continue;
       assert.equal(text.includes(retired), false, `${relDoc} contains retired term "${retired}"`);
     }
     if (relDoc.endsWith('.md')) {

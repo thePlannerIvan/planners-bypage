@@ -190,6 +190,7 @@ for (const docRel of [
     'fact-audit/2.0.0',
     '兼容 `1.0.0`',
   ]) {
+    if (docRel === "README.md" && legacy === "planners-review-core") continue;
     assert(!docText.includes(legacy), `${docRel} 不得残留退役入口或抄录兄弟参数/版本号：${legacy}`);
   }
 }
