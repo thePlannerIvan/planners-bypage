@@ -35,7 +35,7 @@ description: 将已确认提案主线或多源资料展开为 PPT 逐页正文�
    - **完成判据**：绑定最新磁盘 `by-page.md` 字节指纹的 `fact-audit.json` 通过 `planners-fact-check` 校验与交付门禁，核心核查结论已向用户汇报。
 
 4. **交付 `Planners-note` 实时审阅与返修**
-   - 校验与事实核查通过后，调用 `Planners-note` 打开 `<Project>/.planners/by-page.md` 进入实时审阅（行内 Mermaid 按需实时预览；打开、等待与任务规程以 `Planners-note` 为准）。承接用户划词批注或存疑查证后，经 `Planners-note` 推送非破坏性行内建议，保持磁盘文件由人独占写入与零私有锚点；正文或来源变动后按 [交接与返修](references/content-handoff.md) 重跑 `scripts/check.mjs` 与步骤 3 复核。
+   - 校验与事实核查通过后，调用 `Planners-note` 打开 `<Project>/.planners/by-page.md` 进入实时审阅（行内 Mermaid 按需实时预览；由 `Planners-note` 通知原对话并按批认领，不另开监听）。承接用户划词批注或存疑查证后，经 `Planners-note` 推送非破坏性行内建议，保持磁盘文件由人独占写入与零私有锚点；正文或来源变动后按 [交接与返修](references/content-handoff.md) 重跑 `scripts/check.mjs` 与步骤 3 复核。
    - **完成判据**：最新稿件通过 `scripts/check.mjs` 与 `planners-fact-check` 交付门禁，`Planners-note` 无待处理活跃任务，且用户明确授权交接下游（自动保存仅保存编辑态）。
 
 5. **直接交接 `planners-board`**

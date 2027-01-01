@@ -55,6 +55,9 @@ const plannersNoteCli = noteScript('scripts/planners-note.mjs');
 // 仅通过 Planners-note v2.0 公开 ESM API 接缝导入（零 scripts/lib/* 私有导入）
 const {
   buildSurface,
+  claimTask,
+  completeTask,
+  pushSuggestions,
   listTasks,
   startServer,
   waitForTask,
@@ -460,8 +463,19 @@ ${pageBody}${trailing}`;
     );
 
     // 并发打开两份 Planners-note 服务，各自通过 /api/sync 改字且互不串台
-    const srvStory = await startServer({ docPath: e2eStoryline, port: 0, sessionId: 'e2e-story', idleExitGraceMs: 0 });
-    const srvBypage = await startServer({ docPath: e2eByPage, port: 0, sessionId: 'e2e-bypage', idleExitGraceMs: 0 });
+    const sent = [];
+    const launch = (docPath, thread) => startServer({
+      docPath, idleExitGraceMs: 0,
+      desktop: {
+        env: { CODEX_THREAD_ID: thread }, root: e2ePlanners,
+        deliver: async ({ submissionId }) => {
+          sent.push({ thread, submissionId });
+          return { state: 'queued' };
+        },
+      },
+    });
+    const srvStory = await launch(e2eStoryline, 'aaaa0000-aaaa-4321-8000-012345678901');
+    const srvBypage = await launch(e2eByPage, 'bbbb0000-aaaa-4321-8000-012345678902');
     try {
       const snapStory = await (await fetch(`${srvStory.baseUrl}/api/doc`)).json();
       const snapBypage = await (await fetch(`${srvBypage.baseUrl}/api/doc`)).json();
@@ -508,6 +522,23 @@ ${pageBody}${trailing}`;
         'E2E: 两份磁盘文件保持 100% 纯净零锚点');
       assert(!existsSync(join(e2ePlanners, 'by-page.assets.json')),
         'E2E: 同目录双稿共存零 by-page.assets.json 旁路清单');
+      for (const [srv, docPath, exact] of [[srvStory, e2eStoryline, 'E2E主线已同步'], [srvBypage, e2eByPage, 'E2E逐页已同步']]) {
+        const post = async (route, data) => (await fetch(srv.baseUrl + '/api/' + route, {
+          method: 'POST', headers: { 'content-type': 'application/json', origin: srv.baseUrl },
+          body: JSON.stringify({ ...data, session_id: srv.sessionId, bind_token: srv.bindToken }),
+        })).json();
+        const before = readFileSync(docPath, 'utf8');
+        assert((await post('note', { scope: 'doc', text: '精简' + exact })).ok, '批注必须保存');
+        const { task } = await post('note/submit', {});
+        const received = sent.filter(r => r.thread === srv.sessionId);
+        assert(received.length === 1 && received[0].submissionId === task.id, '各自原对话只收到本批一次');
+        const claim = await claimTask(docPath, { task_id: task.id, session_id: srv.sessionId });
+        assert(!claim.resumed && claim.task.items[0].text === '精简' + exact, '按批认领正确文稿');
+        const result = await pushSuggestions(docPath, [{ exact, replacement: '已同步', reason: '精简' }]);
+        assert(result.added[0].resolved.status === 'resolved', '回稿定位正确');
+        await completeTask(docPath, { task_id: task.id, session_id: srv.sessionId });
+        assert(readFileSync(docPath, 'utf8') === before, '回稿保留作者最新改动');
+      }
       assert(validate(e2eByPage).valid === true, 'E2E: sync 后 by-page 必须仍过薄内核 check.mjs');
     } finally {
       await srvStory.close();

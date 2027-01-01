@@ -36,4 +36,4 @@ references: ./0001-pure-markdown-three-section-bypage-protocol-and-unified-gate.
   - `planners-board`：移除入库与 `sync-upstream` 对 `by-page.assets.json`（`doc-assets/1`）的 `required=True` 校验（保留纯 Markdown 图片路径边界与非空校验直入 `source_assets.json`）；对齐完全一致的 Callout 排除型`页末出处（Trailing Sources）`拆分逻辑；令 `parse_bypage_doc` 具备代码围栏感知，并在 `Text Guard` 基线句提取中剥离代码围栏，防止正文内的行内 ` ```mermaid ` 语法被误判为漏印上屏文案。
   - `planners-fact-check`：`planners-bypage` 全面切换至 `source-index/4.0.0`、`ledger extract` 与 `fact-audit/2.0.0`（`audit init` / `audit` / `gate`）；因预扫默认屏蔽代码围栏，核查指引须明确提醒独立核查上下文逐段核读行内 ` ```mermaid ` 源码中的标签与数字（同时指引作者将核心定量主张写入正文或表格）。
   - `planners-proposal`：更新交接文档中指向已退役 `import-storyline-doc` 的指引，改为 Agent 原生读取主线与项目记忆展开逐页正文。
-  - `Planners-note`：协作规程与集成评测全面同步 v2.0 原子唤醒 `wait`、精简 `suggest`、活跃 `tasks`、按需 Mermaid 预览与薄公开 ESM 接缝（零 `validate-assets`、零旁路 `doc-assets/1`）。
+  - `Planners-note`：协作规程与集成评测全面同步 原对话主动投递、Note 原子认领与备用 `wait`、精简 `suggest`、活跃 `tasks`、按需 Mermaid 预览与薄公开 ESM 接缝（零 `validate-assets`、零旁路 `doc-assets/1`）。
